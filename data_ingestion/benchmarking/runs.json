@@ -1,0 +1,55 @@
+[
+    {
+        "attempt": 1,
+        "total_seconds": 0.4080790999578312,
+        "stages": {
+            "get_ids": 0.4080711000133306
+        },
+        "status": "failed"
+    },
+    {
+        "attempt": 2,
+        "total_seconds": 0.3186756999930367,
+        "stages": {
+            "get_ids": 0.31866659998195246
+        },
+        "status": "failed"
+    },
+    {
+        "attempt": 3,
+        "total_seconds": 11.98404919996392,
+        "stages": {
+            "get_ids": 11.984036800044123
+        },
+        "status": "failed"
+    },
+    {
+        "attempt": 4,
+        "total_seconds": 11.36175539996475,
+        "stages": {
+            "get_ids": 11.361742799985223
+        },
+        "status": "failed"
+    },
+    {
+        "attempt": 5,
+        "total_seconds": 252.50813500001095,
+        "stages": {
+            "get_ids": 11.643255400005728,
+            "preload": 0.12763319996884093,
+            "get_movies": 235.8811771995388,
+            "insert_movies": 2.0597424999577925,
+            "insert_genres_and_movie_genres": 2.746565199980978
+        },
+        "status": "success"
+    },
+    {
+        "attempt": 6,
+        "total_seconds": 11.636795300000813,
+        "stages": {
+            "get_ids": 11.525711400026921,
+            "preload": 0.08632719999877736
+        },
+        "status": "success"
+    }
+]

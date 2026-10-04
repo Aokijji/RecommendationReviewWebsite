@@ -1,22 +1,35 @@
 
-from data_ingestion.movies.pydantic_models import (
-    CastMember,
-    CrewMember,
-    Genre,
-    MovieCredits,
-    MovieId,
-    MovieInfo,
-    ProductionCountry,
-    SpokenLanguages,
-)
 
 # Importing ids for insertion process
-from data_ingestion.movies.ids import pull_movie_ids
+from data_ingestion.movies.get_ids import pull_movie_ids
+
+from data_ingestion.movies.ingestion_process import ingestion
+from data_ingestion.benchmarking.runtime import timer, save_attempt
+from pathlib import Path
 
 # Insert into Database
-movie_ids = pull_movie_ids()
+def main():
+    stages = {}
+    total = {}
+    status = "failed"
+    try:
+        with timer("total_seconds", total):
+            with timer("get_ids", stages):
+                movie_ids = pull_movie_ids()
+            #print(movie_ids)
+            ingestion(movie_ids, stages)
+        status = "success"
+    finally:
+        # Both timers record elapsed time before this runs, including on failure.
+        save_attempt(
+            Path(__file__).resolve().parents[1] / "benchmarking" / "runs.json",
+            total["total_seconds"],
+            stages,
+            status,
+        )
 
-for TMBD_ID in movie_ids:
-    pass
+
+if __name__ == "__main__":
+    main()
 
 

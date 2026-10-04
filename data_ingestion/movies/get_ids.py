@@ -3,13 +3,8 @@ from data_ingestion.movies.pydantic_models import MovieId
 
 
 # -------------------------------
-# 1. Gather the IDs from the broad TMDB page
+# 1. Gather the IDs from the broad TMDB page and store them in a list
 # -------------------------------
-
-# Gather IDs from a page at time
-# 1. In a loop that loops for how ever many movies i want
-# 2. Store IDs in a list, check if ID was already added, if so dont add
-# 3. To go to the next page a new request needs to be sent with updated parameters
 
 def pull_movie_ids():
     movie_ids = []
