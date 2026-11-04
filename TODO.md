@@ -55,7 +55,7 @@ are skipped, so select an unstored TMDB ID. See docs/MYSQL_BATCH_CHECK.md.
 
 ## Shared prerequisites and finishing work
 
-- [x] Add the complete TMDB country-code/name reference in data_ingestion/movies/reference_names.py (251 entries, fetched 2026-11-02). No manual list or request on import.
+- [x] Add the complete TMDB country-code/name reference in backend/data_ingestion/movies/reference_names.py (251 entries, fetched 2026-11-02). No manual list or request on import.
 - [x] Insert/reuse countries using the country-name dictionary and link movies. Nine isolated tests pass, including multiple origins and cache reuse. An unknown code currently raises KeyError and rolls back the movie; duplicate origins are not deduplicated. No live MySQL ingestion was run.
 - [x] Correct country reference import, preload columns, shared-cache name, and movie variable in helper call (2026-11-02). Cache setup is wired; insert_countries still contains only a placeholder, not database writes.
 - [x] Fetch and validate separate MovieCredits before writing; missing, invalid or mismatched credits fail before insertion.
@@ -111,7 +111,7 @@ Repeatable steps for a lookup table and its movie junction table:
     Add duplicate/rerun checks when those inputs are supported. Stage timers
     exclude the shared commit; the overall pipeline timer includes it.
 
-Country reference: data_ingestion/movies/reference_names.py supplies country_names.
+Country reference: backend/data_ingestion/movies/reference_names.py supplies country_names.
 Companies use TMDB company IDs. People need stable TMDB person IDs in both their
 models and schema before matching reliably; names alone are not identities.
 See TODO.md for unfinished sections. These steps do not mark them implemented.
@@ -127,7 +127,7 @@ Current work order: credits-model/person-identity prerequisites, then Actors + M
 Obsidian entry point: C:\Vault me copy\Vault me local\Projects\RR\Start Here.md.
 Update the RR context after major changes and session wrap-ups without waiting for a reminder. Keep facts, proposals, and unfinished work distinct.
 
-- Reference module renamed to data_ingestion/movies/reference_names.py: country_names (251) and language_names (187), both full TMDB snapshots fetched 2026-11-02. Ingestion import updated. Language schema and ingestion remain unfinished; this change only adds the name reference.
+- Reference module renamed to backend/data_ingestion/movies/reference_names.py: country_names (251) and language_names (187), both full TMDB snapshots fetched 2026-11-02. Ingestion import updated. Language schema and ingestion remain unfinished; this change only adds the name reference.
 
 ## Spoken languages implemented — 2026-11-02
 
@@ -151,3 +151,21 @@ Update the RR context after major changes and session wrap-ups without waiting f
 
 Current next step supersedes older checklist fragments above: verify a small
 new-movie batch, review the people implementation, then choose the next app phase.
+
+## Backend hierarchy reorganized — 2026-11-04
+
+- [x] Group FastAPI (backend/web_api), ingestion (backend/data_ingestion), and
+  shared database connection/migrations (backend/database) under backend.
+- [x] Move TMDB client into backend/data_ingestion/clients; update all Python
+  imports, test imports, run commands, and documented paths. Root frontend.py
+  remains a legacy database-read experiment with its connection import fixed.
+- [x] Add package __init__.py files and minimal backend/web_api/main.py with
+  app = FastAPI(...); no application routes or database startup side effects.
+- [x] Add backend/requirements.txt and install into ignored local .venv.
+- [x] All 24 tests pass in .venv; moved modules and benchmark path verified.
+  Existing runs.json contents preserved. FastAPI docs/OpenAPI work in-process
+  without ingestion imports, TMDB credentials, API calls or database access.
+- [ ] User next: learn/add the first FastAPI route in backend/web_api/main.py.
+  Run from root: .\.venv\Scripts\python.exe -m uvicorn backend.web_api.main:app --reload
+- [ ] Controlled MySQL batch verification/backfill and catalog completeness
+  policy remain unresolved; folder movement does not complete them.

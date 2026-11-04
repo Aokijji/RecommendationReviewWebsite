@@ -9,7 +9,7 @@ People are matched by unique `tmdb_person_id`; directors use `job == "Director"`
 and writers use `department == "Writing"`. Duplicate credits per person/role
 are collapsed. Director/writer birth dates remain null.
 
-The people-ID migration in `database/migrations/20261102_people_tmdb_ids.sql`
+The people-ID migration in `backend/database/migrations/20261102_people_tmdb_ids.sql`
 was applied to the verified-empty people tables in `rr_database_test`.
 No live ingestion batch was run for this change. Seventeen isolated tests pass.
 See [the controlled MySQL batch check](docs/MYSQL_BATCH_CHECK.md) for the user's
@@ -22,32 +22,77 @@ This project is a rating and recommendation web platform. It starts with a movie
 
 The movie ingestion work is currently the active part of the project. Its goal is to collect movie IDs from TMDB, request full details for each movie, validate the data, and store it in MySQL.
 
-## Current movie ingestion hierarchy
+## Project hierarchy
 
 ```text
 RecommendationReviewWebsite/
-├── api/
-│   └── tmdb_client.py
-│       TMDB environment setup and catalog-page request helper.
-│
-├── database/
-│   └── connection.py
-│       Creates a connection to the MySQL database.
-│
-├── data_ingestion/
-│   └── movies/
-│       ├── run.py
-│       │   The movie-ingestion command center. It will decide which steps run.
-│       ├── ids.py
-│       │   Phase 1: collect movie TMDB IDs from catalog/list endpoints.
-│       ├── pydantic_models.py
-│       │   Pydantic models for the TMDB movie payload and credits data.
-│       └── queries.py
-│           Current MySQL movie query functions; later this will contain insert/upsert work.
-│
-└── frontend.py
-    Current frontend entry point.
+├── backend/
+│   ├── web_api/
+│   │   └── main.py                  FastAPI application and future routes
+│   ├── data_ingestion/
+│   │   ├── clients/tmdb_client.py   Outgoing TMDB requests and retries
+│   │   ├── movies/
+│   │   │   ├── run.py              Ingestion entry point
+│   │   │   ├── get_ids.py
+│   │   │   ├── ingestion_process.py
+│   │   │   ├── pydantic_models.py
+│   │   │   ├── reference_names.py
+│   │   │   └── queries.py          Existing empty placeholder
+│   │   └── benchmarking/
+│   │       ├── runtime.py
+│   │       └── runs.json           Existing history preserved
+│   ├── database/
+│   │   ├── connection.py           Shared database connection helper
+│   │   └── migrations/
+│   └── requirements.txt
+├── tests/
+├── docs/
+├── frontend.py                     Legacy database-read experiment
+└── .env                            Local credentials; not committed
 ```
+
+Both ingestion and the application API are backend responsibilities. They live
+in separate packages so starting FastAPI does not start ingestion or require a
+TMDB token. `frontend.py` is still the original database-read experiment; no UI
+has been implemented by this reorganization.
+
+## Local setup and run commands
+
+Run from the repository root. The local `.venv` is ignored by Git. To recreate it:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+```
+
+Start the FastAPI development server:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.web_api.main:app --reload
+```
+
+Open http://127.0.0.1:8000/docs for the interactive API documentation. The starter
+contains only the FastAPI app; add your first route in `backend/web_api/main.py`
+as you learn. No movie/database routes have been added yet.
+
+Run movie ingestion separately (this performs API requests and database writes):
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.data_ingestion.movies.run
+```
+
+Preview a TMDB response or run isolated tests:
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.data_ingestion.clients.tmdb_client
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+The root `.env` stays where it was. Benchmark history now lives in
+`backend/data_ingestion/benchmarking/runs.json`; the entry point's relative Path
+calculation continues to resolve it after the move. Older external terminal
+commands/bookmarks using `data_ingestion.movies...` or `api.tmdb_client` must use
+the new module paths above.
 
 ## The intended movie pipeline
 
@@ -69,7 +114,7 @@ Phase 2: Detail ingestion
 
 ## What each current file does
 
-### `api/tmdb_client.py`
+### `backend/data_ingestion/clients/tmdb_client.py`
 
 This is the current TMDB connection and catalog request helper. It:
 
@@ -85,7 +130,7 @@ The commented URLs show the two request types needed later:
 
 `run.py` controls when the catalog request begins by calling the ID-collection function.
 
-### `data_ingestion/movies/pydantic_models.py`
+### `backend/data_ingestion/movies/pydantic_models.py`
 
 This contains the current Pydantic data shapes:
 
@@ -97,19 +142,19 @@ This contains the current Pydantic data shapes:
 
 The next model milestone is a single master movie-payload model that represents the complete TMDB detail response, including `MovieInfo` and `MovieCredits`.
 
-### `data_ingestion/movies/ids.py`
+### `backend/data_ingestion/movies/get_ids.py`
 
 This is the Phase 1 discovery draft. `pull_movie_ids()` loops through TMDB result pages and appends each result's ID to a list.
 
 It imports the TMDB catalog-page helper and `MovieId`, then returns the IDs to `run.py`. `run.py` starts the collection attempt.
 
-### `data_ingestion/movies/queries.py`
+### `backend/data_ingestion/movies/queries.py`
 
 This currently connects to MySQL, runs `SELECT * FROM Movies`, and prints the results. It verifies that the database connection and `Movies` table can be reached.
 
 Later, this area will grow to perform the normalized database write process: create or reuse lookup rows, insert/update the movie row using `tmdb_id`, create junction-table rows, and commit the transaction.
 
-### `data_ingestion/movies/run.py`
+### `backend/data_ingestion/movies/run.py`
 
 This is intended to be the main entry point for movie ingestion. Its job is to choose and order the steps, not to contain all detailed API or SQL code.
 
@@ -130,8 +175,8 @@ choose discovery pages
 | TMDB authentication | Started | Bearer token is loaded from `.env`. |
 | Catalog discovery request | Started | `tmdb_client.py` requests one popular-movie page when called. |
 | Pydantic sub-models | Started | Models for IDs, movie metadata, cast, and crew exist. |
-| Catalog ID collection | Started | `ids.py` loops through pages and returns TMDB IDs. |
-| MySQL connection | Started | `database/connection.py` creates a MySQL connector connection. |
+| Catalog ID collection | Started | `get_ids.py` loops through pages and returns TMDB IDs. |
+| MySQL connection | Started | `backend/database/connection.py` creates a MySQL connector connection. |
 | Reading the `Movies` table | Working as an experiment | `queries.py` prints current rows. |
 | Inserting normalized movie data | Not started | The next database milestone. |
 | Full movie pipeline | In progress | `run.py` collects IDs; detail ingestion and database insertion are next. |
@@ -196,7 +241,7 @@ These are target implementation steps, not a claim that they are all complete.
 
 Insertion is implemented: `MovieInfo.production_companies` is resolved by unique `tmdb_company_id`, with local IDs linked through `MovieProductionCompanies`. It preloads a company cache, queries on a miss, inserts if absent, deduplicates company IDs per movie, and checks existing links. `ingestion()` calls `insert_movie`, `insert_genres`, and `insert_companies` with the same connection inside one transaction per movie. Helpers update working cache copies; shared caches update only after that transaction commits. A company's `origin_country` is separate from the movie's origin countries. A company logo can be null. Seven isolated SQLite tests cover the logic and movie-wide rollback; live MySQL ingestion remains unverified. The current lookup-then-insert approach assumes a single writer; concurrent conflicts need additional handling if parallel ingestion is introduced.
 
-The one-time test-database migration is `database/migrations/20261101_origin_countries_and_production_companies.sql`. It requires empty country tables and does not backfill existing movies. Production countries are no longer part of the ingestion model.
+The one-time test-database migration is `backend/database/migrations/20261101_origin_countries_and_production_companies.sql`. It requires empty country tables and does not backfill existing movies. Production countries are no longer part of the ingestion model.
 
 ### Languages + MovieLanguages
 
@@ -241,14 +286,14 @@ The one-time test-database migration is `database/migrations/20261101_origin_cou
 From the project root, run:
 
 ```powershell
-python -m data_ingestion.movies.run
+python -m backend.data_ingestion.movies.run
 ```
 
 The `-m` option runs the file as a Python module so project imports resolve correctly. This command fetches movie IDs, pulls movie details, and performs actual database inserts. MySQL must be running, the required tables must exist, and the API and database credentials must be configured. The current ingestion code also reads `DATABASE_NAME` from `.env` for both preloading and insertion.
 
 ### What gets measured
 
-`data_ingestion/benchmarking/runtime.py` contains the reusable `timer()` and the separate `save_attempt()` JSON writer. The benchmarking `__init__.py` is empty. `movies/run.py` wraps the complete pipeline in a total timer and saves the attempt afterward.
+`backend/data_ingestion/benchmarking/runtime.py` contains the reusable `timer()` and the separate `save_attempt()` JSON writer. The benchmarking `__init__.py` is empty. `movies/run.py` wraps the complete pipeline in a total timer and saves the attempt afterward.
 
 | Measurement | Includes |
 | --- | --- |
@@ -264,7 +309,7 @@ Timers inside the movie loop accumulate seconds across all movies. After the hel
 
 ### Saved attempts and failures
 
-Results are saved to `data_ingestion/benchmarking/runs.json`, created on the first run. The existing `runs.jsonl` file is not used. The JSON file contains an array of attempts; for example:
+Results are saved to `backend/data_ingestion/benchmarking/runs.json`, created on the first run. The existing `runs.jsonl` file is not used. The JSON file contains an array of attempts; for example:
 
 ```json
 [
@@ -290,7 +335,7 @@ Each run preserves earlier records and uses the highest saved attempt number plu
 Import the timer where it is needed:
 
 ```python
-from data_ingestion.benchmarking.runtime import timer
+from backend.data_ingestion.benchmarking.runtime import timer
 ```
 
 Wrap new work using the same `stages` dictionary already passed into ingestion:

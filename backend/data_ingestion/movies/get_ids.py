@@ -1,5 +1,5 @@
-from api.tmdb_client import get_movie_catalog_page
-from data_ingestion.movies.pydantic_models import MovieId
+from backend.data_ingestion.clients.tmdb_client import get_movie_catalog_page
+from backend.data_ingestion.movies.pydantic_models import MovieId
 
 
 # -------------------------------

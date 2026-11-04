@@ -132,7 +132,7 @@ def get_specific_movie(movie_id, credit):
     return data
 
 
-# Optional terminal preview — run: python -m api.tmdb_client
+# Optional terminal preview — run: python -m backend.data_ingestion.clients.tmdb_client
 # Safe to leave here: ingestion imports do not execute this block.
 # Remove this entire block whenever you no longer need it.
 if __name__ == "__main__":

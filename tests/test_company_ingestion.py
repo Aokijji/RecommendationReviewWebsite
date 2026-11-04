@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, event, text
 
 
 with patch.dict(os.environ, {"TMDB_BEARER_TOKEN": "test-token"}):
-    ingestion_module = importlib.import_module("data_ingestion.movies.ingestion_process")
+    ingestion_module = importlib.import_module("backend.data_ingestion.movies.ingestion_process")
 
 
 def company(company_id=420, name="Example Studio", logo=None):

@@ -12,7 +12,7 @@ from urllib3.response import HTTPResponse
 
 
 with patch.dict(os.environ, {"TMDB_BEARER_TOKEN": "test-token"}):
-    client = importlib.import_module("api.tmdb_client")
+    client = importlib.import_module("backend.data_ingestion.clients.tmdb_client")
 
 
 def response(status, payload=None, headers=None):

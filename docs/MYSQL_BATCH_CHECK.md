@@ -17,12 +17,12 @@ The assistant applied the people-ID schema migration but left this batch to you.
 3. From the repository root, invoke only your selected IDs (replace the examples):
 
    ```powershell
-   python -c "from data_ingestion.movies.ingestion_process import ingestion; stages = {}; ingestion([550, 680], stages); print(stages)"
+   python -c "from backend.data_ingestion.movies.ingestion_process import ingestion; stages = {}; ingestion([550, 680], stages); print(stages)"
    ```
 
    This performs real inserts. It bypasses catalog discovery and the `run.py`
    attempt-history writer, so it does not start the full popular-movie batch.
-   Normal `python -m data_ingestion.movies.run` still discovers pages 1–29.
+   Normal `python -m backend.data_ingestion.movies.run` still discovers pages 1–29.
 
 4. Inspect the movie and related people using your chosen IDs:
 

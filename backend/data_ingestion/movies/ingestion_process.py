@@ -6,12 +6,12 @@ from urllib.parse import quote_plus
 from sqlalchemy import text, create_engine, bindparam
 import mysql.connector
 
-from api.tmdb_client import get_specific_movie
+from backend.data_ingestion.clients.tmdb_client import get_specific_movie
 
-from data_ingestion.movies.get_ids import pull_movie_ids
-from data_ingestion.benchmarking.runtime import timer
+from backend.data_ingestion.movies.get_ids import pull_movie_ids
+from backend.data_ingestion.benchmarking.runtime import timer
 
-from data_ingestion.movies.pydantic_models import (
+from backend.data_ingestion.movies.pydantic_models import (
     CastMember,
     CrewMember,
     Genre,
@@ -21,7 +21,7 @@ from data_ingestion.movies.pydantic_models import (
     SpokenLanguages,
 )
 
-from data_ingestion.movies.reference_names import country_names
+from backend.data_ingestion.movies.reference_names import country_names
 
 
 
@@ -69,7 +69,7 @@ Repeatable steps for a lookup table and its movie junction table:
     Add duplicate/rerun checks when those inputs are supported. Stage timers
     exclude the shared commit; the overall pipeline timer includes it.
 
-Country reference: data_ingestion/movies/reference_names.py supplies country_names.
+Country reference: backend/data_ingestion/movies/reference_names.py supplies country_names.
 Companies use TMDB company IDs. People need stable TMDB person IDs in both their
 models and schema before matching reliably; names alone are not identities.
 See TODO.md for unfinished sections. These steps do not mark them implemented.

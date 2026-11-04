@@ -1,5 +1,5 @@
 # Database connection
-from Database.connection import create_connection
+from backend.database.connection import create_connection
 
 db = create_connection()
 cursor = db.cursor()

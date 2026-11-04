@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+requests
+python-dotenv
+SQLAlchemy
+mysql-connector-python
+pydantic>=2,<3
