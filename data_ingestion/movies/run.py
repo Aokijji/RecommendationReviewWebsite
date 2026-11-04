@@ -7,15 +7,16 @@ from data_ingestion.movies.ingestion_process import ingestion
 from data_ingestion.benchmarking.runtime import timer, save_attempt
 from pathlib import Path
 
-# Insert into Database
 def main():
     stages = {}
     total = {}
     status = "failed"
+    movie_count = 0
     try:
         with timer("total_seconds", total):
             with timer("get_ids", stages):
                 movie_ids = pull_movie_ids()
+                movie_count = len(movie_ids)
             #print(movie_ids)
             ingestion(movie_ids, stages)
         status = "success"
@@ -26,10 +27,10 @@ def main():
             total["total_seconds"],
             stages,
             status,
+            movie_count,
         )
 
 
 if __name__ == "__main__":
     main()
-
 

@@ -1,5 +1,23 @@
 # Cross-Category Rating & Recommendation Platform
 
+## Movie-ingestion implementation update — 2026-11-02
+
+The current helper pipeline writes movie, genre, company, origin-country,
+spoken-language, actor, director, and writer records/relationships in one
+transaction per movie. It validates separate details and credits before writes.
+People are matched by unique `tmdb_person_id`; directors use `job == "Director"`
+and writers use `department == "Writing"`. Duplicate credits per person/role
+are collapsed. Director/writer birth dates remain null.
+
+The people-ID migration in `database/migrations/20261102_people_tmdb_ids.sql`
+was applied to the verified-empty people tables in `rr_database_test`.
+No live ingestion batch was run for this change. Seventeen isolated tests pass.
+See [the controlled MySQL batch check](docs/MYSQL_BATCH_CHECK.md) for the user's
+next verification step. Existing movies are still skipped; backfill is not implemented.
+
+This status supersedes older planning sections below where they describe
+these table sections as unfinished. `TODO.md` tracks the remaining verification.
+
 This project is a rating and recommendation web platform. It starts with a movie catalog from TMDB and is intended to grow to other categories, such as TV shows, video games, and books.
 
 The movie ingestion work is currently the active part of the project. Its goal is to collect movie IDs from TMDB, request full details for each movie, validate the data, and store it in MySQL.
@@ -72,7 +90,8 @@ The commented URLs show the two request types needed later:
 This contains the current Pydantic data shapes:
 
 - `MovieId` for extracting one TMDB ID from a catalog result;
-- `Genre`, `ProductionCountry`, and `SpokenLanguages` for nested metadata;
+- `Genre`, `ProductionCompany`, and `SpokenLanguages` for nested metadata;
+- `MovieInfo.origin_country` as a list of ISO country-code strings (no nested country model is needed);
 - `MovieInfo` for core movie fields and metadata lists;
 - `CastMember`, `CrewMember`, and `MovieCredits` for credits data.
 
@@ -126,6 +145,18 @@ choose discovery pages
 
 ## Next session: ingestion by table
 
+Current status and full repeatable instructions: [ingestion todo](TODO.md).
+Five base/junction pairs remain: origin countries, languages, actors, directors,
+and writers. Movies, genres, and production companies use helper functions
+sharing one transaction per movie; existing-movie repair is still unfinished.
+
+For every section below, check pending/shared caches first, then query the
+database on a cache miss before inserting. Always ensure the junction row
+exists, including for cached entities; deduplicate input and handle existing
+pairs. Publish pending cache entries only after the movie transaction commits.
+Preload small lookup tables; resolve larger company/person tables on demand.
+These are target implementation steps, not a claim that they are all complete.
+
 ### Shared setup
 
 1. Use `tmdb_id` in movie SQL to match the schema (replace `tmbd_id`). Create the engine only once.
@@ -152,14 +183,20 @@ choose discovery pages
 5. In either case, insert into `MovieGenres` using `movie_autoinc_id` and the genre ID.
 6. Update the shared cache after the movie transaction commits.
 
-### Countries + MovieCountries
+### Countries + MovieOriginCountries
 
-1. Warm `country_cache` before the movie loop: country name → `country_id`.
-2. Loop over `MovieInfo.production_countries` and assign `country.name` to a variable.
+1. Warm `country_cache` before the movie loop: country code → `country_id`.
+2. Loop over `MovieInfo.origin_country`; each item is a code such as `US`, not an object with a name.
 3. Check the shared/pending country cache; on a hit, reuse its ID.
-4. On a miss, insert into `Countries`, capture `lastrowid`, and remember the pending ID.
-5. In either case, insert into `MovieCountries` using `movie_autoinc_id` and the country ID.
+4. On a miss, resolve the code's name from country lookup data, insert both `country_code` and `name` into `Countries`, capture `lastrowid`, and remember the pending ID.
+5. In either case, insert into `MovieOriginCountries` using `movie_autoinc_id` and the country ID.
 6. Update the shared cache after the movie transaction commits.
+
+### ProductionCompanies + MovieProductionCompanies
+
+Insertion is implemented: `MovieInfo.production_companies` is resolved by unique `tmdb_company_id`, with local IDs linked through `MovieProductionCompanies`. It preloads a company cache, queries on a miss, inserts if absent, deduplicates company IDs per movie, and checks existing links. `ingestion()` calls `insert_movie`, `insert_genres`, and `insert_companies` with the same connection inside one transaction per movie. Helpers update working cache copies; shared caches update only after that transaction commits. A company's `origin_country` is separate from the movie's origin countries. A company logo can be null. Seven isolated SQLite tests cover the logic and movie-wide rollback; live MySQL ingestion remains unverified. The current lookup-then-insert approach assumes a single writer; concurrent conflicts need additional handling if parallel ingestion is introduced.
+
+The one-time test-database migration is `database/migrations/20261101_origin_countries_and_production_companies.sql`. It requires empty country tables and does not backfill existing movies. Production countries are no longer part of the ingestion model.
 
 ### Languages + MovieLanguages
 
@@ -219,10 +256,11 @@ The `-m` option runs the file as a Python module so project imports resolve corr
 | `get_ids` | Fetching catalog pages and collecting movie IDs. |
 | `preload` | Deduplicating IDs, reading existing movie IDs and genres, and filtering movies already stored. |
 | `get_movies` | Fetching movie details and validating them with `MovieInfo`. |
-| `insert_movies` | Preparing movie fields and inserting into `Movies`, including the transaction commit. |
-| `insert_genres_and_movie_genres` | Resolving genres and inserting into `Genres` and `MovieGenres`, including transaction commits. |
+| `insert_movies` | Preparing movie fields and inserting into `Movies`; final shared commit is measured by the pipeline total. |
+| `insert_genres_and_movie_genres` | Resolving genres and inserting into `Genres` and `MovieGenres`; excludes final shared commit. |
+| `insert_production_companies_and_movie_production_companies` | Resolving companies and writing company/movie links; excludes final shared commit. |
 
-Timers inside the movie loop accumulate seconds across all movies. Total runtime also includes work outside individual stage timers, so the stage measurements need not add up exactly to the total.
+Timers inside the movie loop accumulate seconds across all movies. After the helper refactor, individual insert-stage timers measure each helper and exclude the shared transaction's final commit; the overall pipeline timer includes that commit. Total runtime also includes work outside individual stage timers, so the stage measurements need not add up exactly to the total.
 
 ### Saved attempts and failures
 
@@ -258,8 +296,8 @@ from data_ingestion.benchmarking.runtime import timer
 Wrap new work using the same `stages` dictionary already passed into ingestion:
 
 ```python
-with timer("insert_countries_and_movie_countries", stages):
-    # Add your Countries and MovieCountries insertion code here.
+with timer("insert_countries_and_movie_origin_countries", stages):
+    # Add your Countries and MovieOriginCountries insertion code here.
     ...
 
 with timer("insert_languages_and_movie_languages", stages):
@@ -327,6 +365,6 @@ TRACKER_DB_NAME=your_database_name
 ## Future Work
 1. Establish a test database to run the code and confirm success
 2. Account for duplicate insertions for genres, movies, etc
-3. Add reusable caches for `Genres`, `Countries`, `Languages`, `Actors`, `Directors`, and `Writers` outside the movie loop. Each cache maps an identifying value to the table's local ID. Genre, country, and language names can match the current unique-name columns; people need a stable identifier such as a TMDB person ID stored in the database, because different people can share a name. On a cache hit, reuse the local ID; on a miss, check the database and insert only if the record does not already exist. Cache newly inserted records after a successful commit. Whether cached or not, ensure the current movie has the corresponding relationship in `MovieGenres`, `MovieCountries`, `MovieLanguages`, `MovieActors`, `MovieDirectors`, or `MovieWriters` without duplicating an existing relationship. An empty cache does not mean the database is empty. Keep movie duplicate checks keyed by `tmdb_id`; avoid loading an entire growing movie or people catalog into memory without considering cache size.
+3. Add reusable caches for `Genres`, `Countries`, `Languages`, `Actors`, `Directors`, and `Writers` outside the movie loop. Each cache maps an identifying value to the table's local ID. Genre and language names can match the current unique-name columns; countries use country_code; people need a stable identifier such as a TMDB person ID stored in the database, because different people can share a name. On a cache hit, reuse the local ID; on a miss, check the database and insert only if the record does not already exist. Cache newly inserted records after a successful commit. Whether cached or not, ensure the current movie has the corresponding relationship in `MovieGenres`, `MovieOriginCountries`, `MovieLanguages`, `MovieActors`, `MovieDirectors`, or `MovieWriters` without duplicating an existing relationship. An empty cache does not mean the database is empty. Keep movie duplicate checks keyed by `tmdb_id`; avoid loading an entire growing movie or people catalog into memory without considering cache size.
 
 4. measure the total pipeline runtime and the runtime of each major stage.

@@ -18,13 +18,14 @@ def timer(name, measurements):
         )
 
 
-def save_attempt(path, total_seconds, stages, status):
+def save_attempt(path, total_seconds, stages, status, movie_count):
     """Append one attempt to a JSON array, preserving previous attempts."""
     path = Path(path)
     attempts = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
     attempt = {
         "attempt": max((run["attempt"] for run in attempts), default=0) + 1,
         "total_seconds": total_seconds,
+        "movie_count": movie_count,
         "stages": dict(stages),
         "status": status,
     }

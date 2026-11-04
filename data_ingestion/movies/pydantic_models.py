@@ -19,9 +19,11 @@ class Genre(BaseModel):
     name: str
 
 
-class ProductionCountry(BaseModel):
-    iso_3166_1: str
+class ProductionCompany(BaseModel):
+    id: int
     name: str
+    logo_path: str | None
+    origin_country: str
 
 
 class SpokenLanguages(BaseModel):
@@ -41,8 +43,11 @@ class MovieInfo(BaseModel):
     # Genres
     genres: list[Genre]
 
-    # Countries
-    production_countries: list[ProductionCountry]
+    # Origin countries are code strings, e.g. ["US"], not nested objects.
+    origin_country: list[str]
+
+    # Production companies are objects; origin countries above are strings.
+    production_companies: list[ProductionCompany]
 
     # Languages
     spoken_languages: list[SpokenLanguages]
@@ -50,16 +55,16 @@ class MovieInfo(BaseModel):
 
 # Movel for Credits(Trying the outer model method)
 class CrewMember(BaseModel):
+    id: int  # TMDB person ID for matching and caching.
     name: str
     department: str
     job: str
 
 
 class CastMember(BaseModel):
+    id: int  # TMDB person ID for matching and caching.
     name: str
     popularity: float
-    department: str
-    job: str
     known_for_department: str
 
 
