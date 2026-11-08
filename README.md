@@ -71,9 +71,35 @@ Start the FastAPI development server:
 .\.venv\Scripts\python.exe -m uvicorn backend.web_api.main:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs for the interactive API documentation. The starter
-contains only the FastAPI app; add your first route in `backend/web_api/main.py`
-as you learn. No movie/database routes have been added yet.
+Open http://127.0.0.1:8000/docs for the interactive API documentation.
+
+With FastAPI running on port 8000, start the React movie catalog in a second
+terminal:
+
+```powershell
+cd frontend-preview
+npm.cmd run dev
+```
+
+Open the local URL printed by Vite. The catalog reads the paginated API
+response. Clicking a card opens the movie detail page.
+
+For account and rating endpoints, apply
+`backend/database/migrations/20261108_user_sessions.sql` once to the MySQL
+database configured by `DATABASE_NAME`. It requires the existing `Users`
+table. Rating endpoints also use the existing `Movies` and `Ratings` tables.
+
+- Register at `POST /auth/register` with `email`, `password`, and
+  `profile_name`. Passwords must be 15 to 128 characters.
+- Log in at `POST /auth/login` with `email` and `password`. The response sets
+  the session cookie. Call `GET /me` with that cookie to read your profile.
+- Create a rating at `POST /ratings` with `movie_id`, `rating` (1–5), and
+  optional `review`. Use `PUT /ratings/{rating_id}` with `rating` and
+  `review` to replace the score and review of a rating you own.
+- `POST /auth/logout` revokes the current session. Include
+  `X-RR-Request: 1` when calling login, logout, or either rating endpoint.
+  Keep browser API requests on the same origin, for example through a local
+  frontend proxy. Use HTTPS for a deployed site.
 
 Run movie ingestion separately (this performs API requests and database writes):
 

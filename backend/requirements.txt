@@ -5,3 +5,5 @@ python-dotenv
 SQLAlchemy
 mysql-connector-python
 pydantic>=2,<3
+pwdlib[argon2]
+email-validator

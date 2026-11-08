@@ -1,0 +1,102 @@
+[
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\4. Calling and Exploring the API.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\4. Calling and Exploring the API.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\5. Path Parameters.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\5. Path Parameters.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\6. Query Parameters.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\6. Query Parameters.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\7. Request Bodies and Pydantic Models.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\7. Request Bodies and Pydantic Models.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\8. Response Models and Output Data.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\8. Response Models and Output Data.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\9. Errors and Status Codes.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\9. Errors and Status Codes.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\10. Reading MySQL Through SQLAlchemy.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\10. Reading MySQL Through SQLAlchemy.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\11. Dependencies and Resource Cleanup.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\11. Dependencies and Resource Cleanup.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\12. Writing Data and Transactions.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\12. Writing Data and Transactions.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\13. Organizing a Growing API.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\13. Organizing a Growing API.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\14. Testing API Behavior.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\14. Testing API Behavior.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\15. Authentication.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\15. Authentication.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\16. Authorization.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\16. Authorization.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\17. Ratings Reviews and Recommendations.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\17. Ratings Reviews and Recommendations.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\18. Preparing for a Frontend Client.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\18. Preparing for a Frontend Client.md",
+    "old_hash": null
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\0. Topic Overview.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Software Development\\FastAPI\\0. Topic Overview.md",
+    "old_hash": "e5eb6df5b4890c8b5044731b78548657d14e5ed430abba79f5c8a5f4fcdae13c"
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\context-Project Context.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Projects\\RR\\Project Context.md",
+    "old_hash": "5b02ee79f485bfe0ffe481d54bf22ee404740198f0d032c1120d56ef4784b566"
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\context-Decisions and Open Questions.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Projects\\RR\\Decisions and Open Questions.md",
+    "old_hash": "f5bad74c000681df2a1a2b82c7a5befec55563e4e786ce3dc299ad2167230c4f"
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\context-Next Steps.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Projects\\RR\\Next Steps.md",
+    "old_hash": "d4c49bf0766a99354051e15e1937c5eb78e883ed60c1616c8ccea7f0a90ef1d7"
+  },
+  {
+    "source": "C:\\Projects\\RecommendationReviewWebsite\\docs\\fastapi-learning\\context-Start Here.md",
+    "destination": "C:\\Vault me copy\\Vault me local\\Projects\\RR\\Start Here.md",
+    "old_hash": "b68a1a4f67b890ff0f680d2fc4d8c9d7a5d88fe55b81f47e3ab31514f3d466ab"
+  }
+]

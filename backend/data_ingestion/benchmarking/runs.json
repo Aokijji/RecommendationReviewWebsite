@@ -51,5 +51,25 @@
             "preload": 0.08632719999877736
         },
         "status": "success"
+    },
+    {
+        "attempt": 7,
+        "total_seconds": 152.60818049998488,
+        "movie_count": 580,
+        "stages": {
+            "get_ids": 10.973329199943691,
+            "preload": 0.22703459998592734,
+            "get_movies": 66.79921730048954,
+            "get_credits": 65.92129490093794,
+            "insert_movies": 0.15368800016585737,
+            "insert_genres_and_movie_genres": 0.17624860093928874,
+            "insert_production_companies_and_movie_production_companies": 0.6945565992500633,
+            "insert_country_and_country_movies": 0.07456749968696386,
+            "insert_languages_and_movie_languages": 0.10486409871373326,
+            "insert_actors_and_movie_actors": 6.464026300469413,
+            "insert_directors_and_movie_directors": 0.19375470001250505,
+            "insert_writers_and_movie_writers": 0.4832092997385189
+        },
+        "status": "success"
     }
 ]

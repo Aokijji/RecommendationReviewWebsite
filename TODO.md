@@ -169,3 +169,51 @@ new-movie batch, review the people implementation, then choose the next app phas
   Run from root: .\.venv\Scripts\python.exe -m uvicorn backend.web_api.main:app --reload
 - [ ] Controlled MySQL batch verification/backfill and catalog completeness
   policy remain unresolved; folder movement does not complete them.
+
+## Implementation-led API learning — 2026-11-06
+
+- [x] Prepare concise FastAPI reference notes for Topics 4–18; preserve the
+  user's existing Topics 1–3 and keep general notes separate from RR context.
+- [ ] Implement the first route with the user, then movie list/detail routes;
+  use notes as needed instead of requiring a sequential course first.
+- [ ] Continue API then React locally with MySQL. Free online hosting remains
+  a later option; no provider or PostgreSQL migration has been selected.
+- [ ] Verify the live MySQL batch before assuming complete relationships.
+  Existing-movie backfill, catalog failure policy and measured pipeline
+  improvements remain unfinished. No API features were added by this notes task.
+
+## Movie catalog preview — 2026-11-07
+
+- [x] User wrote and confirmed a local HTTP 200 from `GET /health`.
+- [x] User implemented a paginated `GET /movies` that selects the movie ID,
+  title and poster path. Live MySQL endpoint verification is not recorded here.
+- [x] Build the local design preview in React with Vite under
+  `frontend-preview/`. The dark theme, poster and title cards, and 1, 2, 3
+  and Next controls use sample data. The production build passed and the
+  local dev server returned HTTP 200 for the page and React entry.
+  Run `pnpm dev` from `frontend-preview/` and open the printed local URL.
+- [ ] Review the preview with the user, then build React against the working
+  API. The user writes FastAPI and Codex handles the React UI and interactions.
+
+## Accounts and rating permissions — 2026-11-08
+
+- [x] Add registration, login, logout, and `GET /me` with Argon2id password
+  hashes and seven-day server-side sessions. Protected writes use the
+  authenticated user ID and reject edits by a different rating owner.
+- [x] All 24 existing tests passed. An isolated HTTP smoke check covered the
+  account flow, session revocation and expiry, and rating ownership.
+- [ ] Apply `backend/database/migrations/20261108_user_sessions.sql` to the
+  configured MySQL database and verify the endpoints with that schema.
+- [ ] Connect React forms and signed-in actions to the API. Before public
+  launch, add login throttling, account recovery, and expired-session cleanup.
+
+## Movie detail and live catalog
+
+- [x] Register `GET /movies/{movie_id}`, return a single movie object, and
+  return 404 for an unknown ID. Read-only HTTP checks against local MySQL
+  passed for page 2, its first movie, and unknown and invalid IDs.
+- [x] Connect the React catalog to FastAPI through Vite's local proxy. Movie
+  cards link to detail pages, and Back to movies restores the catalog page.
+  The production build and a proxy check with sample responses passed.
+- [ ] Review the live catalog and detail layout in the browser. Account
+  migration and React account forms are separate work.
