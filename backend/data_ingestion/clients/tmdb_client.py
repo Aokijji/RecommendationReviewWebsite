@@ -73,7 +73,7 @@ def create_api_session():
 
 
 # Produces a json data file of the broader movie page for getting movie ids
-def get_movie_catalog_page(page_num):
+def get_movie_catalog_page(page_num, *, raise_on_error=False):
     params["page"] = page_num
 
     # Request
@@ -90,10 +90,14 @@ def get_movie_catalog_page(page_num):
 
     except requests.exceptions.HTTPError as error:
         print(f"Catalog request failed with HTTP {error.response.status_code}.")
+        if raise_on_error:
+            raise
         return None
 
     except requests.exceptions.RequestException:
         print("Could not reach the API.")
+        if raise_on_error:
+            raise
         return None
 
     # Store data as a assessable json file in a variable
@@ -101,7 +105,7 @@ def get_movie_catalog_page(page_num):
     return data
 
 # Prodouce a json data file for a specific movie, ran for specific movies credits also (credit is either 0 or 1)
-def get_specific_movie(movie_id, credit):
+def get_specific_movie(movie_id, credit, *, raise_on_error=False):
 
     try:
         # Use the configured session for either movie details or credits.
@@ -122,11 +126,15 @@ def get_specific_movie(movie_id, credit):
 
     except requests.exceptions.HTTPError as error:
         print(f"Movie {movie_id} request failed with HTTP {error.response.status_code}.")
+        if raise_on_error:
+            raise
         return None
 
     except requests.exceptions.RequestException:
-            print("Could not reach the API.")
-            return None
+        print("Could not reach the API.")
+        if raise_on_error:
+            raise
+        return None
 
     data = response.json()
     return data

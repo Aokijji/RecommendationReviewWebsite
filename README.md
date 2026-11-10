@@ -1,441 +1,275 @@
-# Cross-Category Rating & Recommendation Platform
+# RR · Recommendation & Review
 
-## Movie-ingestion implementation update — 2026-11-02
+RR is a Python ingestion pipeline that turns TMDB movie data into a relational MySQL catalog. A FastAPI and React app uses that catalog to let members review movies, share recommendations, and discover reviewers they trust.
 
-The current helper pipeline writes movie, genre, company, origin-country,
-spoken-language, actor, director, and writer records/relationships in one
-transaction per movie. It validates separate details and credits before writes.
-People are matched by unique `tmdb_person_id`; directors use `job == "Director"`
-and writers use `department == "Writing"`. Duplicate credits per person/role
-are collapsed. Director/writer birth dates remain null.
+[Data ingestion](#data-ingestion) · [Using the website](#using-the-website) · [Run locally](#run-locally)
 
-The people-ID migration in `backend/database/migrations/20261102_people_tmdb_ids.sql`
-was applied to the verified-empty people tables in `rr_database_test`.
-No live ingestion batch was run for this change. Seventeen isolated tests pass.
-See [the controlled MySQL batch check](docs/MYSQL_BATCH_CHECK.md) for the user's
-next verification step. Existing movies are still skipped; backfill is not implemented.
+## Data ingestion
 
-This status supersedes older planning sections below where they describe
-these table sections as unfinished. `TODO.md` tracks the remaining verification.
-
-This project is a rating and recommendation web platform. It starts with a movie catalog from TMDB and is intended to grow to other categories, such as TV shows, video games, and books.
-
-The movie ingestion work is currently the active part of the project. Its goal is to collect movie IDs from TMDB, request full details for each movie, validate the data, and store it in MySQL.
-
-## Project hierarchy
-
-```text
-RecommendationReviewWebsite/
-├── backend/
-│   ├── web_api/
-│   │   └── main.py                  FastAPI application and future routes
-│   ├── data_ingestion/
-│   │   ├── clients/tmdb_client.py   Outgoing TMDB requests and retries
-│   │   ├── movies/
-│   │   │   ├── run.py              Ingestion entry point
-│   │   │   ├── get_ids.py
-│   │   │   ├── ingestion_process.py
-│   │   │   ├── pydantic_models.py
-│   │   │   ├── reference_names.py
-│   │   │   └── queries.py          Existing empty placeholder
-│   │   └── benchmarking/
-│   │       ├── runtime.py
-│   │       └── runs.json           Existing history preserved
-│   ├── database/
-│   │   ├── connection.py           Shared database connection helper
-│   │   └── migrations/
-│   └── requirements.txt
-├── tests/
-├── docs/
-├── frontend.py                     Legacy database-read experiment
-└── .env                            Local credentials; not committed
+```mermaid
+flowchart LR
+    TMDB["TMDB · catalog, details, credits"] --> Pipeline["Python · fetch and validate"]
+    Pipeline --> MySQL["MySQL · movies and relationships"]
+    Pipeline --> History["Run history · timings and pending work"]
+    History --> Recovery["Recovery command"]
+    Recovery --> Pipeline
+    MySQL --> API["FastAPI"]
+    API --> React["React movie community"]
 ```
 
-Both ingestion and the application API are backend responsibilities. They live
-in separate packages so starting FastAPI does not start ingestion or require a
-TMDB token. `frontend.py` is still the original database-read experiment; no UI
-has been implemented by this reorganization.
+1. **Discover movie IDs.** The runner fetches selected pages from TMDB's popular movie catalog. It records pages that still fail after the HTTP client's retries.
+2. **Validate details and credits.** Pydantic models validate both responses before the movie's write transaction starts.
+3. **Write one movie per transaction.** MySQL commits the movie and its genre, production company, origin country, language, cast, director, and writer links together. A write failure rolls back that movie.
+4. **Record what happened.** The runner saves status, stage timings, committed and skipped counts, and pending pages and movie IDs. A separate command can retry that pending work.
 
-## Local setup and run commands
+TMDB IDs identify source movies. The database assigns its own `movie_id` for junction tables and community ratings. The normal import skips movies already stored. An explicit replay reuses the existing local ID and adds missing links without duplicating them.
 
-Run from the repository root. The local `.venv` is ignored by Git. To recreate it:
+[Ingestion code](backend/data_ingestion/movies/ingestion_process.py) · [Run reporting](backend/data_ingestion/movies/run.py) · [MySQL verification guide](docs/MYSQL_BATCH_CHECK.md)
+
+### From TMDB to MySQL
+
+The demo started with an empty movie table. **Attempt 1** fetched TMDB **page 3** and committed **20 movies** in **16.31 seconds**, with zero skips.
+
+![Terminal showing one catalog page fetched and attempt 1 succeeding](docs/images/ingestion/initial-import-terminal.png)
+
+To verify a relationship, the query joins `Movies` through `MovieDirectors` to `Directors`. It returned *Practical Magic 2* and its director, **Susanne Bier**, with the TMDB ID and local movie ID side by side.
+
+![MySQL Workbench query and result linking Practical Magic 2 to Susanne Bier](docs/images/ingestion/movie-director-join.png)
+
+<details>
+<summary>See the movie table before and after ingestion and the saved run report</summary>
+
+**Before ingestion**
+
+![Empty Movies result grid in MySQL Workbench](docs/images/ingestion/before-import.png)
+
+**After ingestion**
+
+![Movies result grid with titles and both movie identifiers](docs/images/ingestion/after-import.png)
+
+**Saved report for attempt 1**
+
+![Attempt 1 report showing page 3 requested, 20 committed movies, and stage timings](docs/images/ingestion/initial-import-report.png)
+
+</details>
+
+### Failure and recovery
+
+The demo simulated the failure the runner sees when TMDB still returns HTTP `503` after retries. **Attempt 2** recorded page 2 as pending and committed zero movies. Recovery then used the saved attempt number to fetch the page from live TMDB.
 
 ```powershell
+.\.venv\Scripts\python.exe -m backend.data_ingestion.movies.recover 2
+```
+
+**Attempt 3** fetched page 2, committed **20 movies**, and recorded `recovery_of: 2` with no pending pages or movie IDs. The original failure and its recovery remain separate entries in the run history. [Recovery command](backend/data_ingestion/movies/recover.py)
+
+<details>
+<summary>See the failed attempt and the linked recovery report</summary>
+
+**Attempt 2 · simulated HTTP 503**
+
+![Attempt 2 shows HTTP 503 and page 2 pending](docs/images/ingestion/failed-page-report.png)
+
+**Attempt 3 · live recovery**
+
+![Attempt 3 shows 20 processed movies, no pending work, and recovery_of set to 2](docs/images/ingestion/recovery-report.png)
+
+</details>
+
+### Ingestion benchmark
+
+The benchmark used a fixed batch of three TMDB movies (`12`, `78`, and `1955`) on Windows with local MySQL 9.5.0 and live TMDB requests. Each trial started with the same empty schema. All three movies committed per trial, and all seven relationship counts matched the source responses.
+
+| Trial | Movies committed | Elapsed time | Movies committed per minute |
+| --- | ---: | ---: | ---: |
+| 1 | 3 | 3.087 s | 58.30 |
+| 2 | 3 | 2.731 s | 65.92 |
+| 3 | 3 | 2.513 s | 71.63 |
+| **Median** | **3** | **2.731 s** | **65.92** |
+
+Fetching and validating credits was the slowest measured stage, with a median of **1.257 seconds**. The elapsed times include live API calls and database commits. Schema setup and result checks ran outside the timer.
+
+## Using the website
+
+The walkthrough uses the imported MySQL catalog and sample community activity. Anyone can browse movies, read reviews and recommendations, and visit member profiles. Sign in to contribute, score a recommendation, or follow a reviewer.
+
+### Find a movie and read the discussion
+
+Home opens with recent written reviews and a reviewer leaderboard. **Browse Movies** opens the catalog. On the *Toy Story 5* page, the community movie score averages all ratings, including ratings without a written review. Readers can sort written reviews by newest, highest score, or lowest score.
+
+![Signed-out home page with recent reviews and the reviewer leaderboard](docs/images/website/home.png)
+
+<details>
+<summary>See the catalog and the Toy Story 5 discussion</summary>
+
+![Browse Movies catalog populated with posters and movie titles](docs/images/website/browse-movies.png)
+
+![Toy Story 5 page showing the community movie score, review sorting, and a member recommendation](docs/images/website/movie-detail.png)
+
+</details>
+
+### Join, review, and recommend
+
+Choose **Join RR** to create a local account. The walkthrough starts with a new profile named Ryz. Each member can save one editable **1–100** rating per movie and optionally add a written review. Ryz gives *Toy Story 5* **75/100** and explains what worked for them.
+
+A **member recommendation** is a separate contribution that tells someone what to expect. Ryz publishes a recommendation for *Toy Story 5*, then gives Morgan Patel's recommendation **80/100** based on how well it matched their experience. The card shows both Ryz's saved score and the **85.7/100** community average for Morgan's recommendation.
+
+<details>
+<summary>See the new profile, saved review, and member recommendation</summary>
+
+![New Ryz profile before posting reviews or recommendations](docs/images/website/new-member-profile.png)
+
+![Ryz's saved Toy Story 5 review and 75 out of 100 movie rating](docs/images/website/saved-review.png)
+
+![Ryz's published Toy Story 5 recommendation with an edit control](docs/images/website/saved-recommendation.png)
+
+</details>
+
+![Morgan Patel's recommendation with the saved score of 80 and community recommendation average of 85.7](docs/images/website/recommendation-score.png)
+
+### See what RR picks for a new member
+
+The signed-in **For You** section labels its picks **Picked by RR**. New members see **Community favorite** picks based on other members' written reviews. After a member writes at least three reviews, RR can prioritize genres from movies that member rated **70 or higher** and reviewed. Score-only ratings still count toward the public movie average.
+
+![For You panel showing Community favorite picks for a new member](docs/images/website/for-you-new-member.png)
+
+### Find and follow a reviewer
+
+On **People**, searching for **Jordan Ellis** returns his public profile. His reviews and recommendations appear side by side. After Ryz follows him, his follower count goes from two to three and he appears in the **Following** panel. The reviewer leaderboard ranks members by the scores their recommendations receive.
+
+![Jordan Ellis's public profile after following, with three followers, reviews, and a scored recommendation](docs/images/website/followed-profile.png)
+
+<details>
+<summary>See the filtered People search and Following panel</summary>
+
+![People search filtered to a single result for Jordan Ellis](docs/images/website/people-search.png)
+
+![Following panel listing Jordan Ellis](docs/images/website/following-list.png)
+
+</details>
+
+## Run locally
+
+Start with the demo to explore the website. It includes six fictional movies, three sample members, written reviews, and scored recommendations. It uses local MySQL and needs no TMDB credentials. To import real movies, see [Run live ingestion](#run-live-ingestion).
+
+### 1. Install the prerequisites
+
+These commands are for Windows PowerShell. The setup uses Git, Python 3.12, Node.js with npm, and MySQL Server with the `mysql.exe` command-line client. The local setup was checked with Node.js 26 and MySQL 9.5. Start the MySQL Windows service and have the local `root` password ready. RR connects to MySQL on `localhost:3306` and uses a case-insensitive MySQL installation for table names, as on Windows by default.
+
+Check that Git, Python, and npm are available from PowerShell.
+
+```powershell
+git --version
+python --version
+node --version
+npm.cmd --version
+```
+
+### 2. Clone the repository and install dependencies
+
+```powershell
+git clone https://github.com/Aokijji/RecommendationReviewWebsite.git
+Set-Location RecommendationReviewWebsite
+
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+
+Push-Location frontend-preview
+npm.cmd install --no-package-lock
+Pop-Location
 ```
 
-Start the FastAPI development server:
+The commands below assume you are in the repository root. If `python --version` shows a different version and the Windows Python launcher recognizes Python 3.12, use `py -3.12 -m venv .venv` to create the environment.
+
+### 3. Create and seed the demo database
+
+Set `$mysql` to the path for your installation. If the client is already on your PATH, use `$mysql = 'mysql.exe'`. Each command prompts for the local MySQL root password.
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.web_api.main:app --reload
+$mysql = 'C:\Program Files\MySQL\MySQL Server 9.5\bin\mysql.exe'
+& $mysql --user=root --password --execute="CREATE DATABASE rr_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+Get-Content -Raw backend/database/schema.sql | & $mysql --user=root --password --database=rr_demo
+Get-Content -Raw backend/database/demo.sql | & $mysql --user=root --password --database=rr_demo
 ```
 
-Open http://127.0.0.1:8000/docs for the interactive API documentation.
+Run each command after the previous one succeeds. The [schema](backend/database/schema.sql) creates the current catalog and community tables. The [demo fixture](backend/database/demo.sql) is a one-time import into that empty schema. If `rr_demo` is already in use, choose a new database name and replace `rr_demo` in these commands and in `.env`.
 
-With FastAPI running on port 8000, start the React movie catalog in a second
-terminal:
+### 4. Configure the backend
 
 ```powershell
-cd frontend-preview
-npm.cmd run dev
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
 ```
 
-Open the local URL printed by Vite. The catalog reads the paginated API
-response. Clicking a card opens the movie detail page.
+Use your own MySQL root password in `TRACKER_DB_PASSWORD`, keep `DATABASE_NAME` set to the database you seeded, and leave `TMDB_BEARER_TOKEN` blank for the demo. Save the file in the repository root. Keep the real password and any token in the Git-ignored `.env` file.
 
-For account and rating endpoints, apply
-`backend/database/migrations/20261108_user_sessions.sql` once to the MySQL
-database configured by `DATABASE_NAME`. It requires the existing `Users`
-table. Rating endpoints also use the existing `Movies` and `Ratings` tables.
+### 5. Start FastAPI and React
 
-- Register at `POST /auth/register` with `email`, `password`, and
-  `profile_name`. Passwords must be 15 to 128 characters.
-- Log in at `POST /auth/login` with `email` and `password`. The response sets
-  the session cookie. Call `GET /me` with that cookie to read your profile.
-- Create a rating at `POST /ratings` with `movie_id`, `rating` (1–5), and
-  optional `review`. Use `PUT /ratings/{rating_id}` with `rating` and
-  `review` to replace the score and review of a rating you own.
-- `POST /auth/logout` revokes the current session. Include
-  `X-RR-Request: 1` when calling login, logout, or either rating endpoint.
-  Keep browser API requests on the same origin, for example through a local
-  frontend proxy. Use HTTPS for a deployed site.
-
-Run movie ingestion separately (this performs API requests and database writes):
+In the first PowerShell terminal, run this from the repository root and leave it running.
 
 ```powershell
-.\.venv\Scripts\python.exe -m backend.data_ingestion.movies.run
+.\.venv\Scripts\python.exe -m uvicorn backend.web_api.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Preview a TMDB response or run isolated tests:
+Open [the FastAPI health check](http://127.0.0.1:8000/health) and wait for `{"status":"ok"}`. Then open a second PowerShell terminal, start from the repository root, and run Vite.
 
 ```powershell
-.\.venv\Scripts\python.exe -m backend.data_ingestion.clients.tmdb_client
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+Set-Location frontend-preview
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-The root `.env` stays where it was. Benchmark history now lives in
-`backend/data_ingestion/benchmarking/runs.json`; the entry point's relative Path
-calculation continues to resolve it after the move. Older external terminal
-commands/bookmarks using `data_ingestion.movies...` or `api.tmdb_client` must use
-the new module paths above.
-
-## The intended movie pipeline
-
-There are two TMDB ingestion phases:
-
-```text
-Phase 1: Discovery
-/movie/popular (page 1, page 2, ...)
-→ extract unique tmdb_id values
-
-Phase 2: Detail ingestion
-/movie/{tmdb_id}?append_to_response=credits
-→ validate the full payload with Pydantic
-→ insert or reuse normalized MySQL records
-→ connect movie rows to genres, actors, directors, writers, languages, and countries
-```
-
-`run.py` should coordinate this sequence. It should be the file you run when you want to inspect a JSON response, collect IDs, ingest one movie, or eventually ingest a full batch. The other files should provide the individual pieces of that workflow.
-
-## What each current file does
-
-### `backend/data_ingestion/clients/tmdb_client.py`
-
-This is the current TMDB connection and catalog request helper. It:
-
-- loads `TMDB_BEARER_TOKEN` from `.env`;
-- builds an authorization header;
-- requests one `/movie/popular` catalog page when `get_movie_catalog_page()` is called;
-- prints that request's HTTP status and returns its JSON response.
-
-The commented URLs show the two request types needed later:
-
-- `/movie/popular` for discovery;
-- `/movie/{movieID}/credits` or the current `append_to_response=credits` approach for credits.
-
-`run.py` controls when the catalog request begins by calling the ID-collection function.
-
-### `backend/data_ingestion/movies/pydantic_models.py`
-
-This contains the current Pydantic data shapes:
-
-- `MovieId` for extracting one TMDB ID from a catalog result;
-- `Genre`, `ProductionCompany`, and `SpokenLanguages` for nested metadata;
-- `MovieInfo.origin_country` as a list of ISO country-code strings (no nested country model is needed);
-- `MovieInfo` for core movie fields and metadata lists;
-- `CastMember`, `CrewMember`, and `MovieCredits` for credits data.
-
-The next model milestone is a single master movie-payload model that represents the complete TMDB detail response, including `MovieInfo` and `MovieCredits`.
-
-### `backend/data_ingestion/movies/get_ids.py`
-
-This is the Phase 1 discovery draft. `pull_movie_ids()` loops through TMDB result pages and appends each result's ID to a list.
-
-It imports the TMDB catalog-page helper and `MovieId`, then returns the IDs to `run.py`. `run.py` starts the collection attempt.
-
-### `backend/data_ingestion/movies/queries.py`
-
-This currently connects to MySQL, runs `SELECT * FROM Movies`, and prints the results. It verifies that the database connection and `Movies` table can be reached.
-
-Later, this area will grow to perform the normalized database write process: create or reuse lookup rows, insert/update the movie row using `tmdb_id`, create junction-table rows, and commit the transaction.
-
-### `backend/data_ingestion/movies/run.py`
-
-This is intended to be the main entry point for movie ingestion. Its job is to choose and order the steps, not to contain all detailed API or SQL code.
-
-For example, it will eventually coordinate:
-
-```text
-choose discovery pages
-→ collect IDs
-→ fetch details for each ID
-→ validate each response
-→ save each movie and its related entities
-```
-
-## Current progress
-
-| Area | Status | Notes |
-| --- | --- | --- |
-| TMDB authentication | Started | Bearer token is loaded from `.env`. |
-| Catalog discovery request | Started | `tmdb_client.py` requests one popular-movie page when called. |
-| Pydantic sub-models | Started | Models for IDs, movie metadata, cast, and crew exist. |
-| Catalog ID collection | Started | `get_ids.py` loops through pages and returns TMDB IDs. |
-| MySQL connection | Started | `backend/database/connection.py` creates a MySQL connector connection. |
-| Reading the `Movies` table | Working as an experiment | `queries.py` prints current rows. |
-| Inserting normalized movie data | Not started | The next database milestone. |
-| Full movie pipeline | In progress | `run.py` collects IDs; detail ingestion and database insertion are next. |
-
-## Recommended next steps
-
-1. Add a TMDB detail-request function for `/movie/{tmdb_id}?append_to_response=credits`.
-2. Create a master Pydantic model for the complete movie detail response with credits.
-3. Add database insert/upsert functions for movies, lookup tables, and junction tables.
-4. Have `run.py` loop from collected IDs through detail validation and database insertion.
-
-## Next session: ingestion by table
-
-Current status and full repeatable instructions: [ingestion todo](TODO.md).
-Five base/junction pairs remain: origin countries, languages, actors, directors,
-and writers. Movies, genres, and production companies use helper functions
-sharing one transaction per movie; existing-movie repair is still unfinished.
-
-For every section below, check pending/shared caches first, then query the
-database on a cache miss before inserting. Always ensure the junction row
-exists, including for cached entities; deduplicate input and handle existing
-pairs. Publish pending cache entries only after the movie transaction commits.
-Preload small lookup tables; resolve larger company/person tables on demand.
-These are target implementation steps, not a claim that they are all complete.
-
-### Shared setup
-
-1. Use `tmdb_id` in movie SQL to match the schema (replace `tmbd_id`). Create the engine only once.
-2. Before the movie loop, filter existing movie IDs and warm the genre, country, and language caches using the same connection.
-3. Add a unique, non-null `tmdb_person_id` column to `Actors`, `Directors`, and `Writers`; add the API person `id` to `CastMember` and `CrewMember`. People cannot be reliably matched by name.
-4. Fetch and validate movie details and credits before writing. Adjust the credit models to match the payload; do not require crew-only fields such as `job` on cast members.
-5. Use one `engine.begin()` transaction per movie for its row and all relationships. Keep newly resolved IDs in pending dictionaries for reuse within that transaction; merge them into shared caches only after a successful commit.
-6. Keep unique constraints and handle duplicate-key conflicts. Deduplicate relationship pairs before inserting, especially when a person has multiple crew jobs.
-
-### Movies (existing sample)
-
-1. Deduplicate incoming TMDB IDs; query existing matches in batches and filter them from the work list.
-2. Only skip existing movies known to be fully ingested; repair any earlier partial records.
-3. For each remaining ID, fetch details, validate with `MovieInfo`, and assign movie fields to variables.
-4. Insert into `Movies` and capture `movie_autoinc_id` for every junction insert below. No separate movie cache is needed for the deduplicated, filtered list.
-5. Commit after all of the movie's relationships are saved.
-
-### Genres + MovieGenres (existing sample)
-
-1. Warm `genre_cache` before the movie loop: genre name → `genre_id`.
-2. Loop over `MovieInfo.genres` and assign the genre name to a variable.
-3. Check the shared/pending genre cache; on a hit, reuse its ID.
-4. On a miss, insert into `Genres`, capture `lastrowid`, and remember the pending ID.
-5. In either case, insert into `MovieGenres` using `movie_autoinc_id` and the genre ID.
-6. Update the shared cache after the movie transaction commits.
-
-### Countries + MovieOriginCountries
-
-1. Warm `country_cache` before the movie loop: country code → `country_id`.
-2. Loop over `MovieInfo.origin_country`; each item is a code such as `US`, not an object with a name.
-3. Check the shared/pending country cache; on a hit, reuse its ID.
-4. On a miss, resolve the code's name from country lookup data, insert both `country_code` and `name` into `Countries`, capture `lastrowid`, and remember the pending ID.
-5. In either case, insert into `MovieOriginCountries` using `movie_autoinc_id` and the country ID.
-6. Update the shared cache after the movie transaction commits.
-
-### ProductionCompanies + MovieProductionCompanies
-
-Insertion is implemented: `MovieInfo.production_companies` is resolved by unique `tmdb_company_id`, with local IDs linked through `MovieProductionCompanies`. It preloads a company cache, queries on a miss, inserts if absent, deduplicates company IDs per movie, and checks existing links. `ingestion()` calls `insert_movie`, `insert_genres`, and `insert_companies` with the same connection inside one transaction per movie. Helpers update working cache copies; shared caches update only after that transaction commits. A company's `origin_country` is separate from the movie's origin countries. A company logo can be null. Seven isolated SQLite tests cover the logic and movie-wide rollback; live MySQL ingestion remains unverified. The current lookup-then-insert approach assumes a single writer; concurrent conflicts need additional handling if parallel ingestion is introduced.
-
-The one-time test-database migration is `backend/database/migrations/20261101_origin_countries_and_production_companies.sql`. It requires empty country tables and does not backfill existing movies. Production countries are no longer part of the ingestion model.
-
-### Languages + MovieLanguages
-
-1. Warm `language_cache` before the movie loop: language name → `language_id`.
-2. Loop over `MovieInfo.spoken_languages`; use `language.name` consistently for the variable, cache key, and stored name.
-3. Check the shared/pending language cache; on a hit, reuse its ID.
-4. On a miss, insert into `Languages`, capture `lastrowid`, and remember the pending ID.
-5. In either case, insert into `MovieLanguages` using `movie_autoinc_id` and the language ID.
-6. Update the shared cache after the movie transaction commits.
-
-### Actors + MovieActors
-
-1. Initialize an empty actor cache before the movie loop: TMDB person ID → `actor_id` (cache-aside).
-2. Loop over `MovieCredits.cast`; assign the person's ID, name, and popularity to variables.
-3. Check the shared/pending actor cache; on a miss, query `Actors` by `tmdb_person_id` using the current movie connection.
-4. Reuse the existing actor ID, or insert the missing actor and capture `lastrowid`; remember the resolved ID.
-5. Insert into `MovieActors` using `movie_autoinc_id` and the actor ID, whether cached, retrieved, or newly inserted.
-6. Update the shared cache after the movie transaction commits.
-
-### Directors + MovieDirectors
-
-1. Initialize an empty director cache before the movie loop: TMDB person ID → `director_id`.
-2. Loop over `MovieCredits.crew`, selecting `job == "Director"`; assign the person's ID and name to variables.
-3. Leave `birth_date` null unless separately retrieved and validated; the current crew model has no birth date.
-4. Check the shared/pending cache; on a miss, query `Directors` by `tmdb_person_id`.
-5. Reuse the existing ID, or insert the director and capture `lastrowid`; remember the resolved ID.
-6. Insert into `MovieDirectors` using `movie_autoinc_id` and the director ID.
-7. Update the shared cache after the movie transaction commits.
-
-### Writers + MovieWriters
-
-1. Initialize an empty writer cache before the movie loop: TMDB person ID → `writer_id`.
-2. Loop over `MovieCredits.crew`, selecting `department == "Writing"`; assign the person's ID and name to variables. Include each person once per movie, even with multiple writing jobs.
-3. Leave `birth_date` null unless separately retrieved and validated.
-4. Check the shared/pending cache; on a miss, query `Writers` by `tmdb_person_id`.
-5. Reuse the existing ID, or insert the writer and capture `lastrowid`; remember the resolved ID.
-6. Insert into `MovieWriters` using `movie_autoinc_id` and the writer ID.
-7. Update the shared cache after the movie transaction commits.
-
-## Running and extending ingestion benchmarks
-
-From the project root, run:
-
-```powershell
-python -m backend.data_ingestion.movies.run
-```
-
-The `-m` option runs the file as a Python module so project imports resolve correctly. This command fetches movie IDs, pulls movie details, and performs actual database inserts. MySQL must be running, the required tables must exist, and the API and database credentials must be configured. The current ingestion code also reads `DATABASE_NAME` from `.env` for both preloading and insertion.
-
-### What gets measured
-
-`backend/data_ingestion/benchmarking/runtime.py` contains the reusable `timer()` and the separate `save_attempt()` JSON writer. The benchmarking `__init__.py` is empty. `movies/run.py` wraps the complete pipeline in a total timer and saves the attempt afterward.
-
-| Measurement | Includes |
+| URL | What opens |
 | --- | --- |
-| `total_seconds` | ID fetching and ingestion, including setup; excludes writing the benchmark JSON. |
-| `get_ids` | Fetching catalog pages and collecting movie IDs. |
-| `preload` | Deduplicating IDs, reading existing movie IDs and genres, and filtering movies already stored. |
-| `get_movies` | Fetching movie details and validating them with `MovieInfo`. |
-| `insert_movies` | Preparing movie fields and inserting into `Movies`; final shared commit is measured by the pipeline total. |
-| `insert_genres_and_movie_genres` | Resolving genres and inserting into `Genres` and `MovieGenres`; excludes final shared commit. |
-| `insert_production_companies_and_movie_production_companies` | Resolving companies and writing company/movie links; excludes final shared commit. |
+| [127.0.0.1:5173](http://127.0.0.1:5173/) | The React website |
+| [127.0.0.1:8000/health](http://127.0.0.1:8000/health) | The FastAPI health response |
+| [127.0.0.1:8000/movies?page=1](http://127.0.0.1:8000/movies?page=1) | Movie JSON from MySQL |
+| [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | Interactive API documentation |
 
-Timers inside the movie loop accumulate seconds across all movies. After the helper refactor, individual insert-stage timers measure each helper and exclude the shared transaction's final commit; the overall pipeline timer includes that commit. Total runtime also includes work outside individual stage timers, so the stage measurements need not add up exactly to the total.
+Vite forwards the site's `/api/` requests to FastAPI on port 8000. If the health endpoint responds but the catalog fails, check that MySQL is running and that the database name and password in `.env` match step 3. Restart FastAPI after changing `.env`. Press **Ctrl+C** in each server terminal to stop it.
 
-### Saved attempts and failures
+### 6. Try the community features
 
-Results are saved to `backend/data_ingestion/benchmarking/runs.json`, created on the first run. The existing `runs.jsonl` file is not used. The JSON file contains an array of attempts; for example:
+1. Open the website. Home shows recent written reviews, and **Browse Movies** opens the catalog.
+2. Open **The Last Signal** to see the community average and sort its written reviews. Its score-only rating contributes to the average.
+3. Sign in with `maya@example.com` and the local demo password `RR-Local-Demo-2026!`. Home shows **For You** picks generated from Maya's written reviews.
+4. Edit Maya's movie rating or review, or open **Recommendations** and score another member's recommendation. The recommendation score is separate from the movie score.
+5. Open **People**, search for **Jordan Ellis**, and visit the profile to see Jordan's reviews and recommendations. Try following Jordan and check the reviewer leaderboard. You can also sign out and use **Join RR** to create a new local account.
 
-```json
-[
-    {
-        "attempt": 1,
-        "total_seconds": 12.5,
-        "stages": {
-            "get_ids": 0.5,
-            "preload": 0.3,
-            "get_movies": 9.5,
-            "insert_movies": 1.0,
-            "insert_genres_and_movie_genres": 1.0
-        },
-        "status": "success"
-    }
-]
+### Run live ingestion
+
+Use a separate empty database so the live catalog and demo fixture stay independent. From the repository root, with the MySQL client path set as in step 3, run:
+
+```powershell
+& $mysql --user=root --password --execute="CREATE DATABASE rr_ingest_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+Get-Content -Raw backend/database/schema.sql | & $mysql --user=root --password --database=rr_ingest_demo
 ```
 
-Each run preserves earlier records and uses the highest saved attempt number plus one. If a Python exception interrupts ingestion, timers still record elapsed time and the entry point saves the attempt with `"status": "failed"` before letting the exception propagate. Stages that never started are absent. Saving requires a writable history file; forcibly terminating the process can prevent saving.
+In `.env`, set `DATABASE_NAME=rr_ingest_demo` and set `TMDB_BEARER_TOKEN` to your API Read Access Token from your TMDB account's API settings. [TMDB authentication documentation](https://developer.themoviedb.org/docs/authentication-application)
 
-### Adding timing for more tables
+Run one TMDB catalog page from the repository root.
 
-Import the timer where it is needed:
-
-```python
-from backend.data_ingestion.benchmarking.runtime import timer
+```powershell
+.\.venv\Scripts\python.exe -c "from backend.data_ingestion.movies.run import run_batch; run_batch([1])"
 ```
 
-Wrap new work using the same `stages` dictionary already passed into ingestion:
+The terminal reports how many catalog pages were fetched and the attempt's status. [The JSON run history](backend/data_ingestion/benchmarking/runs.json) records elapsed time, stage timings, committed movies, and pending work. Use MySQL to check what committed.
 
-```python
-with timer("insert_countries_and_movie_origin_countries", stages):
-    # Add your Countries and MovieOriginCountries insertion code here.
-    ...
-
-with timer("insert_languages_and_movie_languages", stages):
-    # Add your Languages and MovieLanguages insertion code here.
-    ...
+```powershell
+& $mysql --user=root --password --database=rr_ingest_demo --execute="SELECT COUNT(*) AS movies FROM movies; SELECT tmdb_id, title FROM movies ORDER BY movie_id LIMIT 10;"
 ```
 
-Use separate names when you want separate measurements for preloading, API requests, or table inserts. Reusing a name adds elapsed time to its existing value. If you extract work into helper functions, pass the same dictionary along:
+If **your new attempt** has pending pages or movie IDs, keep `.env` pointed at the same database and pass the reported attempt number to the recovery command. Replace `123` with that number.
 
-```python
-def insert_actors(cast_members, stages):
-    with timer("insert_actors_and_movie_actors", stages):
-        # Add your Actors and MovieActors insertion code here.
-        ...
-
-# Inside ingestion, after credits have been fetched and validated:
-insert_actors(credits.cast, stages)
+```powershell
+.\.venv\Scripts\python.exe -m backend.data_ingestion.movies.recover 123
 ```
 
-New stage names are saved automatically; no changes to `save_attempt()` are needed. Work called inside the existing total timer is automatically included in total runtime. Keep stage names, measured boundaries, and batch sizes consistent when comparing runs. Existing-movie filtering can make later runs faster because there is less work to perform.
+To browse the imported catalog in React, restart FastAPI with `DATABASE_NAME=rr_ingest_demo`. To switch back to the demo reviews and accounts, set it to the database you seeded in step 3 and restart FastAPI.
 
-### How benchmarking works
+### Run the automated tests
 
-The code has three responsibilities: `main()` runs the pipeline, `timer()` measures sections, and `save_attempt()` writes the results. Timing wraps the existing ingestion code; the statements inside each timed block still run normally.
+From the repository root with the Python dependencies installed:
 
-**`main()` in `movies/run.py`** creates two empty dictionaries: `stages` for individual measurements and `total` for overall runtime. It starts with `status = "failed"`, wraps ID fetching and ingestion in the total timer, and sets the status to `"success"` only after the pipeline finishes. Passing `stages` into ingestion shares the same dictionary, so its timers update the results that `main()` later saves. The bottom-of-file check `if __name__ == "__main__": main()` starts the pipeline when the module is run, rather than when it is imported.
-
-**`timer()` in `benchmarking/runtime.py`** is used like this:
-
-```python
-with timer("get_movies", stages):
-    standard_result = get_specific_movie(movie_id, 0)
-    unpacked_standard_result = MovieInfo(**standard_result)
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -q
 ```
-
-The indentation defines which work is measured. `@contextmanager` is a decorator that makes the function usable with `with`. On entering the block, `perf_counter()` records a starting clock reading. `yield` pauses the timer function while the indented code executes. On leaving the block, the timer resumes and its `finally` block calculates elapsed seconds by subtracting the starting reading from the current reading. This also happens if the block raises an exception.
-
-The dictionary update is equivalent to:
-
-```python
-elapsed = perf_counter() - started
-previous_seconds = measurements.get(name, 0.0)
-measurements[name] = previous_seconds + elapsed
-```
-
-`.get(name, 0.0)` returns the previous measurement, or zero if the name is new. Assigning the sum updates that entry. Repeated uses of the same name therefore accumulate time across movies.
-
-**`save_attempt()` in `benchmarking/runtime.py`** handles storage separately. It reads existing JSON with `json.loads()`, or starts with an empty list if the file does not exist. It builds a record using the highest saved attempt number plus one, the total duration, a copy of `stages`, and the status. `append()` adds the record to the history list. `json.dumps(..., indent=4)` converts that list into readable JSON, which is written to a temporary file before replacing `runs.json`. Earlier records remain in the list.
-
-`main()` calls the writer in a `finally` block, which runs after success or an exception. If ingestion raises an exception, the active stage timer records its time, then the total timer records its time, and finally the failed attempt is saved. The exception still propagates so Python displays the error. A success status means no exception escaped the pipeline; errors caught and hidden inside helper functions do not automatically mark it failed.
-
-The output path uses `Path(__file__).resolve().parents[1]` to find the `data_ingestion` directory from `run.py`, then joins `"benchmarking"` and `"runs.json"` using `/`. For `Path` objects, `/` joins folders and filenames, so the output location does not depend on the terminal's current directory.
-
-## Environment variables
-
-The project currently expects these values in `.env`:
-
-```env
-TMDB_BEARER_TOKEN=your_tmdb_bearer_token
-TRACKER_DB_HOST=localhost
-TRACKER_DB_USER=root
-TRACKER_DB_PASSWORD=your_password
-TRACKER_DB_NAME=your_database_name
-```
-## Future Work
-1. Establish a test database to run the code and confirm success
-2. Account for duplicate insertions for genres, movies, etc
-3. Add reusable caches for `Genres`, `Countries`, `Languages`, `Actors`, `Directors`, and `Writers` outside the movie loop. Each cache maps an identifying value to the table's local ID. Genre and language names can match the current unique-name columns; countries use country_code; people need a stable identifier such as a TMDB person ID stored in the database, because different people can share a name. On a cache hit, reuse the local ID; on a miss, check the database and insert only if the record does not already exist. Cache newly inserted records after a successful commit. Whether cached or not, ensure the current movie has the corresponding relationship in `MovieGenres`, `MovieOriginCountries`, `MovieLanguages`, `MovieActors`, `MovieDirectors`, or `MovieWriters` without duplicating an existing relationship. An empty cache does not mean the database is empty. Keep movie duplicate checks keyed by `tmdb_id`; avoid loading an entire growing movie or people catalog into memory without considering cache size.
-
-4. measure the total pipeline runtime and the runtime of each major stage.

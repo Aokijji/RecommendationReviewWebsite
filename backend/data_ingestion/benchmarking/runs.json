@@ -1,75 +1,128 @@
 [
     {
         "attempt": 1,
-        "total_seconds": 0.4080790999578312,
+        "total_seconds": 16.30820189998485,
+        "movie_count": 20,
         "stages": {
-            "get_ids": 0.4080711000133306
+            "get_ids": 0.568459700094536,
+            "preload": 0.08649980020709336,
+            "get_movies": 7.461204300168902,
+            "get_credits": 7.224973099771887,
+            "insert_movies": 0.025602801237255335,
+            "insert_genres_and_movie_genres": 0.02719640010036528,
+            "insert_production_companies_and_movie_production_companies": 0.06319819996133447,
+            "insert_country_and_country_movies": 0.010377100203186274,
+            "insert_languages_and_movie_languages": 0.014456100296229124,
+            "insert_actors_and_movie_actors": 0.6375899997074157,
+            "insert_directors_and_movie_directors": 0.02326559997163713,
+            "insert_writers_and_movie_writers": 0.07844250043854117
         },
-        "status": "failed"
+        "status": "success",
+        "catalog": {
+            "pages_requested": 1,
+            "pages_fetched": 1,
+            "failed_pages": [],
+            "page_failures": {}
+        },
+        "recovery": {
+            "pending_pages": [],
+            "pending_movie_ids": [],
+            "processed_movies": 20,
+            "skipped_movies": 0
+        },
+        "benchmark": {
+            "workload": "new_import",
+            "requested_movie_ids": [],
+            "requested_pages": [
+                3
+            ],
+            "unique_movie_count": 20,
+            "committed_movies_per_minute": 73.58260630812491
+        }
     },
     {
         "attempt": 2,
-        "total_seconds": 0.3186756999930367,
+        "total_seconds": 4.6999892219901085e-05,
+        "movie_count": 0,
         "stages": {
-            "get_ids": 0.31866659998195246
+            "get_ids": 4.0899962186813354e-05
         },
-        "status": "failed"
+        "status": "failed",
+        "catalog": {
+            "pages_requested": 1,
+            "pages_fetched": 0,
+            "failed_pages": [
+                2
+            ],
+            "page_failures": {
+                "2": {
+                    "error_type": "HTTPError",
+                    "http_status": 503
+                }
+            }
+        },
+        "recovery": {
+            "pending_pages": [
+                2
+            ],
+            "pending_movie_ids": [],
+            "processed_movies": 0,
+            "skipped_movies": 0,
+            "failure": {
+                "stage": "discovery",
+                "error_type": "RuntimeError"
+            }
+        },
+        "benchmark": {
+            "workload": "no_commits",
+            "requested_movie_ids": [],
+            "requested_pages": [
+                2
+            ],
+            "unique_movie_count": 0,
+            "committed_movies_per_minute": 0.0
+        }
     },
     {
         "attempt": 3,
-        "total_seconds": 11.98404919996392,
+        "total_seconds": 17.0160761999432,
+        "movie_count": 20,
         "stages": {
-            "get_ids": 11.984036800044123
+            "get_ids": 0.5067928000353277,
+            "preload": 0.075718600070104,
+            "get_movies": 7.93694349960424,
+            "get_credits": 7.470021600136533,
+            "insert_movies": 0.025781700387597084,
+            "insert_genres_and_movie_genres": 0.020076600369066,
+            "insert_production_companies_and_movie_production_companies": 0.07486720033921301,
+            "insert_country_and_country_movies": 0.008784800302237272,
+            "insert_languages_and_movie_languages": 0.010741599602624774,
+            "insert_actors_and_movie_actors": 0.7471721996553242,
+            "insert_directors_and_movie_directors": 0.0252881005872041,
+            "insert_writers_and_movie_writers": 0.05668890057131648
         },
-        "status": "failed"
-    },
-    {
-        "attempt": 4,
-        "total_seconds": 11.36175539996475,
-        "stages": {
-            "get_ids": 11.361742799985223
+        "status": "success",
+        "catalog": {
+            "pages_requested": 1,
+            "pages_fetched": 1,
+            "failed_pages": [],
+            "page_failures": {}
         },
-        "status": "failed"
-    },
-    {
-        "attempt": 5,
-        "total_seconds": 252.50813500001095,
-        "stages": {
-            "get_ids": 11.643255400005728,
-            "preload": 0.12763319996884093,
-            "get_movies": 235.8811771995388,
-            "insert_movies": 2.0597424999577925,
-            "insert_genres_and_movie_genres": 2.746565199980978
+        "recovery": {
+            "pending_pages": [],
+            "pending_movie_ids": [],
+            "processed_movies": 20,
+            "skipped_movies": 0,
+            "recovery_of": 2
         },
-        "status": "success"
-    },
-    {
-        "attempt": 6,
-        "total_seconds": 11.636795300000813,
-        "stages": {
-            "get_ids": 11.525711400026921,
-            "preload": 0.08632719999877736
-        },
-        "status": "success"
-    },
-    {
-        "attempt": 7,
-        "total_seconds": 152.60818049998488,
-        "movie_count": 580,
-        "stages": {
-            "get_ids": 10.973329199943691,
-            "preload": 0.22703459998592734,
-            "get_movies": 66.79921730048954,
-            "get_credits": 65.92129490093794,
-            "insert_movies": 0.15368800016585737,
-            "insert_genres_and_movie_genres": 0.17624860093928874,
-            "insert_production_companies_and_movie_production_companies": 0.6945565992500633,
-            "insert_country_and_country_movies": 0.07456749968696386,
-            "insert_languages_and_movie_languages": 0.10486409871373326,
-            "insert_actors_and_movie_actors": 6.464026300469413,
-            "insert_directors_and_movie_directors": 0.19375470001250505,
-            "insert_writers_and_movie_writers": 0.4832092997385189
-        },
-        "status": "success"
+        "benchmark": {
+            "workload": "recovery",
+            "requested_movie_ids": [],
+            "requested_pages": [
+                2
+            ],
+            "unique_movie_count": 20,
+            "committed_movies_per_minute": 70.52154597215576
+        }
     }
 ]

@@ -5,6 +5,8 @@ import os
 import unittest
 from unittest.mock import patch
 
+from requests import Response
+from requests.exceptions import HTTPError
 from sqlalchemy import create_engine, event, text
 
 
@@ -83,8 +85,8 @@ class CompanyIngestionTests(unittest.TestCase):
     def tearDown(self):
         self.engine.dispose()
 
-    def run_ingestion(self, ids, payload=None, fetch=None, credits=None):
-        def response(movie_id, credit):
+    def run_ingestion(self, ids, payload=None, fetch=None, credits=None, *, reprocess_existing=False):
+        def response(movie_id, credit, **_options):
             if credit == 1:
                 return credits(movie_id) if credits else credits_payload(movie_id)
             return fetch(movie_id, credit) if fetch else payload
@@ -92,7 +94,7 @@ class CompanyIngestionTests(unittest.TestCase):
         with patch.object(ingestion_module, "create_engine", return_value=self.engine), \
              patch.object(ingestion_module, "get_specific_movie", side_effect=response), \
              patch.dict(os.environ, {"TRACKER_DB_PASSWORD": "test", "DATABASE_NAME": "test"}):
-            ingestion_module.ingestion(ids)
+            ingestion_module.ingestion(ids, reprocess_existing=reprocess_existing)
 
     def rows(self, sql):
         with self.engine.connect() as conn:
@@ -109,6 +111,32 @@ class CompanyIngestionTests(unittest.TestCase):
         # The existing-movie skip should not insert duplicate companies or links.
         self.run_ingestion([100, 101], payload)
         self.assertEqual(self.rows("SELECT COUNT(*) FROM MovieProductionCompanies"), [(4,)])
+
+    def test_reprocess_existing_movie_keeps_local_id_and_unique_links(self):
+        payload = movie_payload([company(), company()])
+        payload["genres"] = [{"id": 28, "name": "Action"}] * 2
+        payload["origin_country"] = ["US", "US"]
+        payload["spoken_languages"] = [{"iso_639_1": "en", "english_name": "English", "name": "English"}] * 2
+        self.run_ingestion([100, 100], payload, credits=self.people_credits)
+        movie_id, = self.rows("SELECT movie_id FROM Movies WHERE tmdb_id = 100")[0]
+
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql("CREATE TABLE Ratings (movie_id INTEGER REFERENCES Movies(movie_id), rating INTEGER)")
+            conn.execute(text("INSERT INTO Ratings VALUES (:movie_id, 85)"), {"movie_id": movie_id})
+            conn.execute(text("DELETE FROM MovieDirectors WHERE movie_id = :movie_id"), {"movie_id": movie_id})
+
+        # Reprocessing fills the missing link and leaves stored movie data intact.
+        payload["original_title"] = "Different title from TMDB"
+        for _ in range(2):
+            self.run_ingestion([100], payload, credits=self.people_credits, reprocess_existing=True)
+
+        self.assertEqual(self.rows("SELECT movie_id, title FROM Movies"), [(movie_id, "Example Movie")])
+        self.assertEqual(self.rows("SELECT movie_id, rating FROM Ratings"), [(movie_id, 85)])
+        for table, count in (
+            ("MovieGenres", 1), ("MovieProductionCompanies", 1), ("MovieOriginCountries", 1),
+            ("MovieLanguages", 1), ("MovieActors", 2), ("MovieDirectors", 1), ("MovieWriters", 1),
+        ):
+            self.assertEqual(self.rows(f"SELECT COUNT(*) FROM {table}"), [(count,)], table)
 
     def test_preloaded_company_uses_local_id(self):
         with self.engine.begin() as conn:
@@ -170,6 +198,67 @@ class CompanyIngestionTests(unittest.TestCase):
         self.assertEqual(self.rows("SELECT tmdb_company_id FROM ProductionCompanies"), [(420,)])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM MovieGenres"), [(1,)])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM MovieProductionCompanies"), [(1,)])
+
+    def test_recovery_retries_failed_page_and_unfinished_movies(self):
+        from backend.data_ingestion.movies import get_ids, recover, run
+
+        attempts = []
+        response = Response()
+        response.status_code = 503
+
+        def fetch_page(page, **_options):
+            if page == 1:
+                return {"results": [{"id": movie_id} for movie_id in (100, 101, 102)]}
+            if not attempts:
+                raise HTTPError(response=response)
+            return {"results": [{"id": 103}, {"id": 101}]}
+
+        def fetch_movie(movie_id, credit, **_options):
+            if credit:
+                return credits_payload(movie_id)
+            return movie_payload([company()])
+
+        def fail_second_movie(conn, cursor, statement, parameters, context, executemany):
+            if "INSERT INTO MovieProductionCompanies" in statement and parameters[0] == 2:
+                raise RuntimeError("Simulated failed movie write")
+
+        def save_attempt(_path, _total, _stages, status, _movie_count, **report):
+            attempt = {"attempt": len(attempts) + 1, "status": status, **report}
+            attempts.append(attempt)
+            return attempt
+
+        with (
+            patch.object(get_ids, "get_movie_catalog_page", side_effect=fetch_page) as catalog,
+            patch.object(ingestion_module, "create_engine", return_value=self.engine),
+            patch.object(ingestion_module, "get_specific_movie", side_effect=fetch_movie) as movies,
+            patch.object(run, "save_attempt", side_effect=save_attempt),
+            patch.object(recover, "load_attempts", return_value=attempts),
+            patch.dict(os.environ, {"TRACKER_DB_PASSWORD": "test", "DATABASE_NAME": "test"}),
+        ):
+            event.listen(self.engine, "before_cursor_execute", fail_second_movie)
+            with self.assertRaisesRegex(RuntimeError, "failed movie write"):
+                run.run_batch([1, 2])
+            event.remove(self.engine, "before_cursor_execute", fail_second_movie)
+            self.assertEqual(self.rows("SELECT tmdb_id FROM Movies"), [(100,)])
+            self.assertEqual(attempts[0]["catalog"]["page_failures"][2]["http_status"], 503)
+            self.assertEqual(attempts[0]["recovery"], {
+                "pending_pages": [2], "pending_movie_ids": [101, 102],
+                "processed_movies": 1, "skipped_movies": 0,
+                "failure": {"stage": "insert_production_companies_and_movie_production_companies",
+                            "movie_id": 101, "error_type": "RuntimeError"},
+            })
+
+            catalog.reset_mock()
+            movies.reset_mock()
+            with patch("sys.argv", ["recover", "1"]):
+                recover.main()
+            catalog.assert_called_once_with(2, raise_on_error=True)
+            self.assertEqual([call.args[0] for call in movies.call_args_list], [101, 101, 102, 102, 103, 103])
+            self.assertEqual(self.rows("SELECT tmdb_id FROM Movies ORDER BY tmdb_id"), [(100,), (101,), (102,), (103,)])
+            self.assertEqual(attempts[1]["recovery"], {
+                "pending_pages": [], "pending_movie_ids": [], "processed_movies": 3,
+                "skipped_movies": 0, "recovery_of": 1,
+            })
 
     def test_empty_company_list(self):
         self.run_ingestion([100], movie_payload([]))

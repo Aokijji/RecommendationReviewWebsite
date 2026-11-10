@@ -12,7 +12,8 @@ The assistant applied the people-ID schema migration but left this batch to you.
    ```
 
    Those IDs are examples. If they already exist, choose different ones.
-   The current pipeline skips existing movies and does not backfill them.
+   The normal pipeline skips existing movies. For an intentional replay,
+   use the option below.
 
 3. From the repository root, invoke only your selected IDs (replace the examples):
 
@@ -51,8 +52,17 @@ The assistant applied the people-ID schema migration but left this batch to you.
    person/role/movie. Different people may share a name. Director/writer birth
    dates remain null because movie credits do not supply them.
 
-6. Rerunning those IDs currently skips existing movies. Verify counts do not
-   grow, but do not mistake that skip for relationship backfill or reprocessing.
+6. To exercise the writes again for a stored movie, pass
+   `reprocess_existing=True`. The example below uses the verified TMDB ID
+   for The Elephant Man.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -c "from backend.data_ingestion.movies.ingestion_process import ingestion; ingestion([1955], reprocess_existing=True)"
+   ```
+
+   This reuses the local movie ID and adds only missing links. The movie's
+   existing metadata and links stay in place. Compare the local ID and
+   relationship counts before and after the replay.
 
 Each movie's inserts share one transaction. A failure stops ingestion and rolls
 back the current movie; earlier committed movies remain. Do not clear existing

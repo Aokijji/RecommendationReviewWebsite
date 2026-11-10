@@ -217,3 +217,70 @@ new-movie batch, review the people implementation, then choose the next app phas
   The production build and a proxy check with sample responses passed.
 - [ ] Review the live catalog and detail layout in the browser. Account
   migration and React account forms are separate work.
+
+## RR community — 2026-11-08
+
+- [x] Applied the community migration to the configured local MySQL database.
+  It adds sessions, follows, and unique 1–100 movie and recommendation scores.
+- [x] Built the React community homepage, movie reviews, separate member
+  recommendations, For You, public profiles, search, follows, and leaderboard.
+- [x] Verified the core browser flows and exercised the API against local
+  MySQL with temporary community accounts. Ingestion verification, catalog
+  failure policy, and existing-movie backfill remain open.
+
+## Ingestion verification and catalog reporting — 2026-11-09
+
+- [x] User imported The Elephant Man (TMDB 1955, local 756). A read-only MySQL
+  check matched TMDB counts across all seven relationship tables, confirmed
+  director and writer names, and found no duplicate links for that movie.
+- [x] Discovery reports pages that failed or returned invalid data. The
+  runner prints and saves page counts and uses the discovered IDs for the
+  normal import. A missing page makes a completed import partial, and
+  all-page failure stops before ingestion.
+- [x] Add reporting for individual movie failures and a way to replay failed
+  work.
+
+## Rerun-safe movie writes
+
+- [x] Reuse the local movie ID for an existing TMDB ID and check all seven
+  junction tables before adding links. Default discovery still skips stored IDs.
+- [x] Add `reprocess_existing=True` for selected IDs. All 25 tests passed, and
+  two rollback-only MySQL replays preserved movie 756 and all link counts.
+- The user is skipping automatic backfill and broader missing-data changes.
+  Keep per-movie transactions atomic. Metadata refresh remains separate.
+
+## Failure recovery
+
+- [x] Save failed catalog pages, failure stage and movie ID, and pending IDs
+  including movies the batch did not reach after stopping.
+- [x] Add a separate `movies.recover` command that reads a saved attempt and
+  retries pending work through the existing pipeline. Each retry gets a new
+  history entry linked to its source attempt.
+- [ ] Prevent overlapping jobs when adding scheduling. Recovery currently
+  uses the history saved when the process exits normally or with an exception.
+
+## Portfolio wrap-up — 2026-11-09
+
+- The user wants to finish RR as a local portfolio project. Airflow belongs
+  in a separate project. Treat further ingestion enhancements as future work
+  for this release, with the current catalog scope and manual runs.
+- [x] Document the ingestion architecture, successful import, failure and
+  recovery, and benchmark with the supplied screenshots.
+- [x] Add Windows local setup with the current MySQL schema, an environment
+  template, a fictional community fixture, and separate live ingestion steps.
+  Fresh dependency installs, the frontend build, 26 tests, and demo HTTP flows
+  against a new MySQL schema passed without TMDB credentials.
+- [x] Add the website walkthrough and screenshots before the local setup
+  instructions. Keep the new-member For You view showing community favorites.
+- [ ] Verify the published files from a fresh GitHub clone before linking the
+  project from the portfolio.
+- [x] Document a reproducible ingestion benchmark. Three live trials of the
+  same three movies on empty MySQL schemas had a median of 2.731 seconds
+  and 65.92 committed movies per minute. All relationship counts matched.
+- [x] Back up and empty the local test database for ingestion screenshots.
+  All 21 table definitions were preserved. The user will run ingestion next.
+- [x] Seed the screenshot database after ingestion. Added 18 fictional members,
+  24 written reviews, two score-only ratings, eight recommendations, 18
+  recommendation scores, and 12 follows around the imported catalog. Verified
+  the feed, review sorting, profile, leaderboard, demo sign-in, and For You
+  through FastAPI. Use The Nightmare Before Christmas for the movie walkthrough.

@@ -1,9 +1,11 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from sqlalchemy import text, create_engine
 
 from dotenv import load_dotenv
 import os
 from urllib.parse import quote_plus
+
+from backend.web_api import auth, community, people, ratings, recommendations
 
 # Create SQL engine for connections
 load_dotenv()
@@ -16,8 +18,14 @@ engine = create_engine(f"mysql+mysqlconnector://root:{password}@localhost/{datab
 # Create the web API application
 app = FastAPI(title="Recommendation & Review API", description="An API for managing movie ratings")
 
+# 1. Share the engine with the routers, then register their endpoints on this app.
+app.state.engine = engine
+for routes in (auth.router, ratings.router, community.router, recommendations.router, people.router):
+    app.include_router(routes)
+
 # Pull movies helper function
 def pull_movie_page(page):
+    # 2. Page 1 starts at offset 0. Each later page skips another 20 rows.
     offset = (page - 1) * 20
     page_query = text("""
                 SELECT movie_id, title, poster_url
@@ -33,10 +41,14 @@ def pull_movie_page(page):
     return movies
 
 def pull_individual_movie(movie_id):
+    # 3. Pull the movie by its local ID. Include score-only ratings in its public average.
     movie_query = text("""
-                    SELECT movie_id, title, original_language, release_date, description, poster_url
-                    FROM movies
-                    WHERE movie_id = :movie_id
+                    SELECT m.movie_id, m.title, m.original_language, m.release_date,
+                           m.description, m.poster_url,
+                           (SELECT AVG(rating) FROM Ratings WHERE movie_id = m.movie_id) AS average_rating,
+                           (SELECT COUNT(*) FROM Ratings WHERE movie_id = m.movie_id) AS rating_count
+                    FROM movies AS m
+                    WHERE m.movie_id = :movie_id
                     """)
     with engine.connect() as conn:
         result = conn.execute(movie_query, {"movie_id": movie_id})
@@ -55,7 +67,7 @@ def test_connetivity():
 # HTTP Endpoint to get information for a movies page
     # Query paramter will specify the page "?page=2"
 @app.get("/movies")
-def get_movies_page(page: int = 1): # FastAPI will look for query parameter named page and convert it into a int
+def get_movies_page(page: int = Query(default=1, ge=1, le=107374182)): # FastAPI reads page from the query string
     result = pull_movie_page(page)
     return result
 

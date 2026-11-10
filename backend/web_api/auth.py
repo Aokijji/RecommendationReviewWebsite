@@ -91,7 +91,7 @@ def hash_session_token(token: str) -> str:
     return sha256(token.encode()).hexdigest()
 
 
-def get_current_user(db: Database, token: SessionToken) -> Profile:
+def get_optional_user(db: Database, token: SessionToken) -> Profile | None:
     # 2.4. Use the cookie to find a session that has not expired and pull its user.
     if token:
         with db.connect() as conn:
@@ -106,7 +106,16 @@ def get_current_user(db: Database, token: SessionToken) -> Profile:
             ).mappings().first()
         if user is not None:
             return Profile.model_validate(user)
-    raise HTTPException(status_code=401, detail="Sign in required")
+    return None
+
+
+OptionalUser = Annotated[Profile | None, Depends(get_optional_user)]
+
+
+def get_current_user(user: OptionalUser) -> Profile:
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    return user
 
 
 # 2.5. Depends tells FastAPI to run this check before calling a protected route.

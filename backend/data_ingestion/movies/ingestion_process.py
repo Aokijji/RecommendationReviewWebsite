@@ -57,9 +57,9 @@ Repeatable steps for a lookup table and its movie junction table:
    Example: country_code plus country_names[country_code] for Countries.name.
    country_names maps code -> display name; country_cache maps code -> local ID.
    Handle an unknown reference code explicitly instead of inventing its name.
-10. In BOTH branches, insert the movie/entity junction using the LOCAL IDs.
-    An existing entity still needs a relationship to this movie. Decide how to
-    handle duplicate input/existing pairs if the section must support them.
+10. In BOTH branches, use insert_movie_link with the LOCAL IDs.
+    An existing entity still needs a relationship to this movie.
+    If the link is already in the junction table, keep the existing row.
 11. Add newly resolved IDs to the helper's cache parameter, which is the WORKING
     copy passed by ingestion, not the original shared dictionary.
 12. AFTER the outer engine.begin() block exits successfully, publish the copy.
@@ -79,7 +79,35 @@ See TODO.md for unfinished sections. These steps do not mark them implemented.
 # Table functions: use the same connection for the current movie
 # ----------------------------------------------------------------------------
 
+def insert_movie_link(conn, table_name, related_id_column, movie_autoinc_id, related_autoinc_id):
+    # 1. Check the junction for both local IDs before adding the link.
+    # The table and column names come from the table functions below.
+    movie_link_query = text(f"""
+        INSERT INTO {table_name} (movie_id, {related_id_column})
+        SELECT :movie_autoinc_id, :related_autoinc_id
+        WHERE NOT EXISTS (
+            SELECT 1 FROM {table_name}
+            WHERE movie_id = :movie_autoinc_id
+              AND {related_id_column} = :related_autoinc_id
+        )
+    """)
+    # 2. Use the current movie's connection so this link rolls back with the movie.
+    conn.execute(movie_link_query, {
+        "movie_autoinc_id": movie_autoinc_id,
+        "related_autoinc_id": related_autoinc_id,
+    })
+
+
 def insert_movie(conn, movie_id, unpacked_standard_result):
+    # 4.1.2b. Check the TMDB ID and reuse the movie's local ID if it exists.
+    existing_movie_query = text("""SELECT movie_id FROM Movies
+                                   WHERE tmdb_id = :tmdb_id""")
+    movie_autoinc_id = conn.execute(
+        existing_movie_query, {"tmdb_id": movie_id},
+    ).scalar_one_or_none()
+    if movie_autoinc_id is not None:
+        return movie_autoinc_id
+
     # 4.1.3. Pull movie information
     tmdb_id = movie_id
     movie_title = unpacked_standard_result.original_title
@@ -111,38 +139,21 @@ def insert_genres(conn, movie_autoinc_id, genres, genre_cache):
     for genre in genres:
         # 4.2.1. Pull genre name
         genre_name = genre.name
-        # 4.2.2. Check if genre name is in cache
+        # 4.2.2. Check if genre name is in cache and reuse the local ID.
         if genre_name in genre_cache:
-            # 4.2.3. insert into the moviegenre table using the
-            movie_genre_query = text("""INSERT INTO MovieGenres (movie_id, genre_id)
-                                        VALUES (:movie_autoinc_id, :genre_autoinc_id)
-                                        """)
-            # 4.2.4. Open connection and query genres into table
-            # Use the connection supplied by ingestion().
-            movie_genre_result = conn.execute(movie_genre_query,{
-                                "movie_autoinc_id": movie_autoinc_id,
-                                "genre_autoinc_id": genre_cache[genre_name]
-                                })
+            genre_autoinc_id = genre_cache[genre_name]
         else:
+            # 4.2.3. Insert the missing genre using the connection supplied by ingestion().
             genre_query = text("""INSERT INTO Genres (name)
                               VALUES (:genre_name)""")
-
-            movie_genre_query = text(""" INSERT INTO MovieGenres (movie_id, genre_id)
-                                    VALUES (:movie_autoinc_id, :genre_autoinc_id)
-                                    """)
-
-            # Use the connection supplied by ingestion().
-            # 4.2.5. Store genre into the genre table
             genre_result = conn.execute(genre_query, {"genre_name" : genre_name})
             genre_autoinc_id = genre_result.lastrowid
 
-            movie_genre_result = conn.execute(movie_genre_query,{
-                "movie_autoinc_id": movie_autoinc_id,
-                "genre_autoinc_id": genre_autoinc_id
-                })
-
-            # 4.2.6. Add new genre to the cache
+            # 4.2.4. Add the new genre to the working cache.
             genre_cache[genre_name] = genre_autoinc_id
+
+        # 4.2.5. Add the movie and genre link if it is missing.
+        insert_movie_link(conn, "MovieGenres", "genre_id", movie_autoinc_id, genre_autoinc_id)
 
 
 def insert_companies(conn, movie_autoinc_id, companies, production_companies_cache):
@@ -188,22 +199,8 @@ def insert_companies(conn, movie_autoinc_id, companies, production_companies_cac
                 })
                 company_autoinc_id = company_result.lastrowid
 
-        # 4.3.3. Both cached and newly resolved companies need a link.
-        existing_link_query = text("""
-            SELECT company_id FROM MovieProductionCompanies
-            WHERE movie_id = :movie_autoinc_id
-              AND company_id = :company_autoinc_id
-        """)
-        link_parameters = {
-            "movie_autoinc_id": movie_autoinc_id,
-            "company_autoinc_id": company_autoinc_id,
-        }
-        if conn.execute(existing_link_query, link_parameters).scalar_one_or_none() is None:
-            company_movies_query = text("""
-                INSERT INTO MovieProductionCompanies (movie_id, company_id)
-                VALUES (:movie_autoinc_id, :company_autoinc_id)
-            """)
-            conn.execute(company_movies_query, link_parameters)
+        # 4.3.3. Both cached and newly resolved companies need a link if it is missing.
+        insert_movie_link(conn, "MovieProductionCompanies", "company_id", movie_autoinc_id, company_autoinc_id)
 
         # 4.3.4. Publish the ID only after the transaction commits.
         # This updates the working copy; ingestion publishes it after the outer commit.
@@ -212,15 +209,12 @@ def insert_companies(conn, movie_autoinc_id, companies, production_companies_cac
 def insert_countries(conn, movie_autoinc_id, country_codes, countries_cache, country_names):
     # 4.4.1. Loop through the movie's origin-country codes, e.g. "US".
     for country_code in country_codes:
-        # 4.4.2. Prepare the junction query for cached and new countries.
-        country_movie_query = text("""INSERT INTO movieorigincountries (movie_id, country_id)
-                                          VALUES (:movie_autoinc_id, :country_autoinc_id)""")
-        # 4.4.3. Check the working cache and reuse the local country ID.
+        # 4.4.2. Check the working cache and reuse the local country ID.
         if country_code in countries_cache:
             country_autoinc_id = countries_cache[country_code]
             
         else:
-            # 4.4.4. Insert the missing country using its code and reference name.
+            # 4.4.3. Insert the missing country using its code and reference name.
             country_query = text("""INSERT INTO countries (name, country_code)
                                     VALUES (:country_name, :country_code)""")
           
@@ -228,32 +222,26 @@ def insert_countries(conn, movie_autoinc_id, country_codes, countries_cache, cou
             country_result = conn.execute(country_query, {"country_name": country_names[country_code],
                                                          "country_code": country_code})
                                          
-            # 4.4.5. Store the new country's auto incremented ID for the junction.
+            # 4.4.4. Store the new country's auto incremented ID for the junction.
             country_autoinc_id = country_result.lastrowid
             
                                     
-        # 4.4.6. Link the movie and country using local IDs in both cases.
+        # 4.4.5. Link the movie and country using local IDs if the link is missing.
         # Use the connection supplied by ingestion().
-        conn.execute(country_movie_query, { "movie_autoinc_id": movie_autoinc_id,
-                                            "country_autoinc_id": country_autoinc_id
-                                                })
-        # 4.4.7. Update the working copy; ingestion publishes it after commit.
+        insert_movie_link(conn, "movieorigincountries", "country_id", movie_autoinc_id, country_autoinc_id)
+        # 4.4.6. Update the working copy; ingestion publishes it after commit.
         countries_cache[country_code] = country_autoinc_id
                                     
               
 
 
 def insert_languages(conn, movie_autoinc_id, languages, language_cache):
-    # 4.5.1. Prepare the junction query for cached and new languages.
-    language_movie_query = text("""INSERT INTO MovieLanguages (movie_id, language_id)
-                                  VALUES (:movie_autoinc_id, :language_autoinc_id)""")
-
     for language in languages:
-        # 4.5.2. Pull the name from the spoken-language model.
+        # 4.5.1. Pull the name from the spoken-language model.
         # The current Languages table stores names, not language codes.
         language_name = language.name
 
-        # 4.5.3. Reuse the local ID or insert the missing language.
+        # 4.5.2. Reuse the local ID or insert the missing language.
         if language_name in language_cache:
             language_autoinc_id = language_cache[language_name]
         else:
@@ -264,13 +252,10 @@ def insert_languages(conn, movie_autoinc_id, languages, language_cache):
             })
             language_autoinc_id = language_result.lastrowid
 
-        # 4.5.4. Link the current movie in both cases using local IDs.
-        conn.execute(language_movie_query, {
-            "movie_autoinc_id": movie_autoinc_id,
-            "language_autoinc_id": language_autoinc_id,
-        })
+        # 4.5.3. Add the movie and language link if it is missing.
+        insert_movie_link(conn, "MovieLanguages", "language_id", movie_autoinc_id, language_autoinc_id)
 
-        # 4.5.5. Update the working copy; ingestion publishes it after commit.
+        # 4.5.4. Update the working copy; ingestion publishes it after commit.
         language_cache[language_name] = language_autoinc_id
 
 
@@ -303,13 +288,8 @@ def insert_actors(conn, movie_autoinc_id, cast, actor_cache):
                 })
                 person_autoinc_id = person_result.lastrowid
 
-        # 4.6.3. Link the current movie using local database IDs.
-        person_movie_query = text("""INSERT INTO MovieActors (movie_id, actor_id)
-                                    VALUES (:movie_autoinc_id, :person_autoinc_id)""")
-        conn.execute(person_movie_query, {
-            "movie_autoinc_id": movie_autoinc_id,
-            "person_autoinc_id": person_autoinc_id,
-        })
+        # 4.6.3. Add the movie and actor link if it is missing.
+        insert_movie_link(conn, "MovieActors", "actor_id", movie_autoinc_id, person_autoinc_id)
 
         # 4.6.4. Update the working copy; ingestion publishes it after commit.
         actor_cache[tmdb_person_id] = person_autoinc_id
@@ -346,13 +326,8 @@ def insert_directors(conn, movie_autoinc_id, crew, director_cache):
                 })
                 person_autoinc_id = person_result.lastrowid
 
-        # 4.7.3. Link the current movie using local database IDs.
-        person_movie_query = text("""INSERT INTO MovieDirectors (movie_id, director_id)
-                                    VALUES (:movie_autoinc_id, :person_autoinc_id)""")
-        conn.execute(person_movie_query, {
-            "movie_autoinc_id": movie_autoinc_id,
-            "person_autoinc_id": person_autoinc_id,
-        })
+        # 4.7.3. Add the movie and director link if it is missing.
+        insert_movie_link(conn, "MovieDirectors", "director_id", movie_autoinc_id, person_autoinc_id)
 
         # 4.7.4. Update the working copy; ingestion publishes it after commit.
         director_cache[tmdb_person_id] = person_autoinc_id
@@ -389,22 +364,22 @@ def insert_writers(conn, movie_autoinc_id, crew, writer_cache):
                 })
                 person_autoinc_id = person_result.lastrowid
 
-        # 4.8.3. Link the current movie using local database IDs.
-        person_movie_query = text("""INSERT INTO MovieWriters (movie_id, writer_id)
-                                    VALUES (:movie_autoinc_id, :person_autoinc_id)""")
-        conn.execute(person_movie_query, {
-            "movie_autoinc_id": movie_autoinc_id,
-            "person_autoinc_id": person_autoinc_id,
-        })
+        # 4.8.3. Add the movie and writer link if it is missing.
+        insert_movie_link(conn, "MovieWriters", "writer_id", movie_autoinc_id, person_autoinc_id)
 
         # 4.8.4. Update the working copy; ingestion publishes it after commit.
         writer_cache[tmdb_person_id] = person_autoinc_id
 
 
-def ingestion(movie_ids, stages=None):
+def ingestion(movie_ids, stages=None, *, reprocess_existing=False, progress=None):
     # Share the caller's timing dictionary; allow ingestion(movie_ids) too.
     if stages is None:
         stages = {}
+    if progress is None:
+        progress = {}
+    # 1. Keep the IDs pending until they are skipped or their transaction commits.
+    pending = dict.fromkeys(movie_ids)
+    progress.update(pending=pending, processed=0, skipped=0, stage="setup", movie_id=None)
 
     # ============================================================================
     # STAGE 1. Cache Initialization
@@ -434,7 +409,8 @@ def ingestion(movie_ids, stages=None):
 
     with timer("preload", stages):
         # 3.1. Remove duplicates from the incoming IDs.
-        movie_ids = list(dict.fromkeys(movie_ids))
+        movie_ids = list(pending)
+        progress["stage"] = "preload"
 
         id_query = text(
             """SELECT tmdb_id 
@@ -493,17 +469,23 @@ def ingestion(movie_ids, stages=None):
 
 
 
-        # 3.4. Keep only movies that aren't already in the database.
-        new_movie_ids = [
+        # 3.4. Keep new movies by default. Include existing IDs when testing a rerun.
+        movie_ids_to_process = [
             movie_id for movie_id in movie_ids
-            if movie_id not in existing_ids
+            if reprocess_existing or movie_id not in existing_ids
         ]
+        # 3.5. Drop intentionally skipped IDs from the recovery list.
+        if not reprocess_existing:
+            for movie_id in existing_ids:
+                pending.pop(movie_id)
+            progress["skipped"] = len(existing_ids)
 
 
     # ============================================================================
     # STAGE 4. Pull and Insert Movie Information
     # ============================================================================
-    for movie_id in new_movie_ids:
+    for movie_id in movie_ids_to_process:
+        progress["movie_id"] = movie_id
         # ----------------------------------------------------------------------------
         # 4.1. Pull and Store Movie information for Movie table
         # ----------------------------------------------------------------------------
@@ -515,14 +497,16 @@ def ingestion(movie_ids, stages=None):
         
 
         # 4.1.2. API call and store it in standard_result, Unpack json movie page
+        progress["stage"] = "get_movies"
         with timer("get_movies", stages):
-            standard_result = get_specific_movie(movie_id, 0)
+            standard_result = get_specific_movie(movie_id, 0, raise_on_error=True)
             unpacked_standard_result = MovieInfo(**standard_result)
         
 
         # 4.1.2a. Fetch and validate credits before opening the write transaction.
+        progress["stage"] = "get_credits"
         with timer("get_credits", stages):
-            credits_result = get_specific_movie(movie_id, 1)
+            credits_result = get_specific_movie(movie_id, 1, raise_on_error=True)
             if credits_result is None:
                 raise ValueError(f"Could not fetch credits for TMDB movie {movie_id}")
             unpacked_credits = MovieCredits(**credits_result)
@@ -539,7 +523,10 @@ def ingestion(movie_ids, stages=None):
         working_writers = writer_cache.copy()
 
         # 4.1.4. Share one connection and transaction across all table functions.
+        # Set the stage before each write so the run report can name the one that failed.
+        progress["stage"] = "write_movie"
         with engine.begin() as conn:
+            progress["stage"] = "insert_movies"
             with timer("insert_movies", stages):
                 movie_autoinc_id = insert_movie(conn, movie_id, unpacked_standard_result)
 
@@ -547,6 +534,7 @@ def ingestion(movie_ids, stages=None):
             # 4.2. Pull and Store Genres in database/ Insert into MovieGenre junction table
             # ----------------------------------------------------------------------------
 
+            progress["stage"] = "insert_genres_and_movie_genres"
             with timer("insert_genres_and_movie_genres", stages):
                 insert_genres(conn, movie_autoinc_id, unpacked_standard_result.genres, working_genres)
 
@@ -554,18 +542,21 @@ def ingestion(movie_ids, stages=None):
             # 4.3 Production companies: pull and store company information/update tables
             # ----------------------------------------------------------------------------
 
+            progress["stage"] = "insert_production_companies_and_movie_production_companies"
             with timer("insert_production_companies_and_movie_production_companies", stages):
                 insert_companies(
                     conn, movie_autoinc_id,
                     unpacked_standard_result.production_companies, working_companies,
                 )
                 
+            progress["stage"] = "insert_country_and_country_movies"
             with timer("insert_country_and_country_movies", stages):
                 insert_countries(conn, movie_autoinc_id, unpacked_standard_result.origin_country, working_countries, country_names)
 
             # ----------------------------------------------------------------------------
             # 4.5. Spoken languages: pull and store languages/update movie links
             # ----------------------------------------------------------------------------
+            progress["stage"] = "insert_languages_and_movie_languages"
             with timer("insert_languages_and_movie_languages", stages):
                 insert_languages(
                     conn, movie_autoinc_id,
@@ -576,20 +567,30 @@ def ingestion(movie_ids, stages=None):
             # ----------------------------------------------------------------------------
             # 4.6. Actors: pull and store people/update movie links
             # ----------------------------------------------------------------------------
+            progress["stage"] = "insert_actors_and_movie_actors"
             with timer("insert_actors_and_movie_actors", stages):
                 insert_actors(conn, movie_autoinc_id, unpacked_credits.cast, working_actors)
 
             # ----------------------------------------------------------------------------
             # 4.7. Directors: pull and store people/update movie links
             # ----------------------------------------------------------------------------
+            progress["stage"] = "insert_directors_and_movie_directors"
             with timer("insert_directors_and_movie_directors", stages):
                 insert_directors(conn, movie_autoinc_id, unpacked_credits.crew, working_directors)
 
             # ----------------------------------------------------------------------------
             # 4.8. Writers: pull and store people/update movie links
             # ----------------------------------------------------------------------------
+            progress["stage"] = "insert_writers_and_movie_writers"
             with timer("insert_writers_and_movie_writers", stages):
                 insert_writers(conn, movie_autoinc_id, unpacked_credits.crew, working_writers)
+
+            progress["stage"] = "commit_movie"
+
+        # 4.1.5. Count this movie only after the transaction commits.
+        pending.pop(movie_id)
+        progress["processed"] += 1
+        progress["movie_id"] = None
 
         # 4.4. Update shared caches only after every table's work commits.
         genre_cache.update(working_genres)
@@ -599,7 +600,3 @@ def ingestion(movie_ids, stages=None):
         actor_cache.update(working_actors)
         director_cache.update(working_directors)
         writer_cache.update(working_writers)
-        
-
-        # 4.1.6. Add movie to the cache
-        # movie_cache[movie_id] = movie_autoinc_id Add this after all movie relationships are finished
