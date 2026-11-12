@@ -72,7 +72,6 @@ Repeatable steps for a lookup table and its movie junction table:
 Country reference: backend/data_ingestion/movies/reference_names.py supplies country_names.
 Companies use TMDB company IDs. People need stable TMDB person IDs in both their
 models and schema before matching reliably; names alone are not identities.
-See TODO.md for unfinished sections. These steps do not mark them implemented.
 
 '''
 # ----------------------------------------------------------------------------
